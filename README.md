@@ -323,7 +323,7 @@
 
 ```
 manifest.json   连接清单、分组、设置（不含密码）
-vault.dat       AES-256 加密的凭据
+vault.dat       AES-256-GCM 加密的凭据
 autologin.bin   DPAPI 封装的「记住主密码」（不可跨机）
 scripts/        VBS 脚本库
 logs/           日志，按日轮转保留 7 天
