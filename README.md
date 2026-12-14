@@ -1,6 +1,6 @@
 # SAP 登录管理器 · 使用说明
 
-一个**免安装**的 Windows 小工具：把 SAP Logon 里的连接和账号密码管起来，双击就进系统，不用每天手输。
+一个**免安装**的 Windows 小工具：把 SAP Logon 里的连接和账号密码管起来，一键登录系统，不用每天手输。
 
 当前版本：**v1.6.5**（[下载最新版](https://github.com/NicknotDick/sap-logon-manager/releases/latest)；zip 版与单文件绿色版任选其一）
 
