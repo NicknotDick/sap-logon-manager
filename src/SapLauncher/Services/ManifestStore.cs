@@ -54,7 +54,7 @@ public sealed class ManifestStore
         Data.Scripts ??= new List<ScriptDef>();
         // 界面模式与停靠侧只接受已知取值，异常值回退默认（默认竖向精简模式）
         if (Data.Settings.UiMode != "Full" && Data.Settings.UiMode != "Compact")
-            Data.Settings.UiMode = "Full";
+            Data.Settings.UiMode = "Compact";
         if (Data.Settings.DockEdge != "Left") Data.Settings.DockEdge = "Right";
 
         // 老数据兼容：新字段「登录过的客户端」在旧 manifest / 旧快照里不存在。
