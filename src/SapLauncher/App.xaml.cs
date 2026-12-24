@@ -52,6 +52,7 @@ public partial class App : Application
         var dataDir = GetArg(e.Args, "--datadir");
         if (!string.IsNullOrWhiteSpace(dataDir)) AppPaths.OverrideRoot(dataDir!);
         else AppPaths.ConfigurePortable();
+        SingleInstance.Configure(AppPaths.Root);
 
         AppPaths.EnsureAll();
         AppPaths.CleanTemp();
@@ -151,11 +152,8 @@ public partial class App : Application
             // 通知失败（旧实例管道异常）：给出提醒，并允许结束占用进程后继续启动
             var others = OtherInstances();
             var choice = MessageBox.Show(
-                "检测到「SAP 登录管理器」已经在运行（可能是上次没有正常退出的进程）。\n\n" +
-                "· 是：切换到已运行的窗口\n" +
-                "· 否：结束占用进程并重新启动\n" +
-                "· 取消：退出",
-                "SAP 登录管理器", MessageBoxButton.YesNoCancel, MessageBoxImage.Warning);
+                string.Format(Localizer.Get("Msg.AlreadyRunning"), Localizer.Get("App.Title")),
+                Localizer.Get("App.Title"), MessageBoxButton.YesNoCancel, MessageBoxImage.Warning);
 
             if (choice == MessageBoxResult.Yes)
             {
@@ -176,8 +174,8 @@ public partial class App : Application
             _single = new SingleInstance();
             if (!_single.Acquire())
             {
-                MessageBox.Show("仍无法启动：占用进程可能未结束，请稍后重试或重启电脑。",
-                    "SAP 登录管理器", MessageBoxButton.OK, MessageBoxImage.Error);
+                MessageBox.Show(Localizer.Get("App.StillCannotStart"),
+                    Localizer.Get("App.Title"), MessageBoxButton.OK, MessageBoxImage.Error);
                 Shutdown();
                 return;
             }
@@ -312,8 +310,8 @@ public partial class App : Application
         Log.Error("界面未处理异常", e.Exception);
         try
         {
-            MessageBox.Show("发生未处理的错误：" + e.Exception.Message + "\n\n详细信息已写入日志。",
-                "SAP 登录管理器", MessageBoxButton.OK, MessageBoxImage.Error);
+            MessageBox.Show(string.Format(Localizer.Get("App.Unhandled"), e.Exception.Message),
+                Localizer.Get("App.Title"), MessageBoxButton.OK, MessageBoxImage.Error);
         }
         catch (Exception ex)
         {

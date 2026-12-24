@@ -123,7 +123,7 @@ public static class AccountService
         error = "";
         if (string.IsNullOrWhiteSpace(credential.User))
         {
-            error = "账号不能为空";
+            error = Localizer.Get("Msg.AccountEmpty");
             return false;
         }
 

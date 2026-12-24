@@ -15,7 +15,7 @@ public static class PortableService
     {
         if (AppPaths.IsPortable)
         {
-            message = "当前已是便携模式。";
+            message = Localizer.Get("Portable.Already");
             return false;
         }
 
@@ -29,7 +29,7 @@ public static class PortableService
         }
         catch (Exception ex)
         {
-            message = "程序所在目录不可写（可能放在 Program Files），请把程序移到可写目录再试。\n" + ex.Message;
+            message = string.Format(Localizer.Get("Portable.NotWritable"), ex.Message);
             return false;
         }
 

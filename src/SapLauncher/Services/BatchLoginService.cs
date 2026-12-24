@@ -15,9 +15,13 @@ public enum BatchItemState
 public class BatchItem : ObservableObject
 {
     private BatchItemState _state = BatchItemState.Pending;
-    private string _detail = "等待";
+    private string _detail = "";
 
-    public BatchItem(SapSystem system) => System = system;
+    public BatchItem(SapSystem system)
+    {
+        System = system;
+        _detail = Localizer.Get("Batch.State.Pending");
+    }
 
     public SapSystem System { get; }
     public string Name => System.DisplayName;
@@ -36,12 +40,12 @@ public class BatchItem : ObservableObject
 
     public string StateText => State switch
     {
-        BatchItemState.Pending => "等待",
-        BatchItemState.Running => "连接中",
-        BatchItemState.Success => "成功",
-        BatchItemState.Manual => "需手输",
-        BatchItemState.Skipped => "已跳过",
-        _ => "失败"
+        BatchItemState.Pending => Localizer.Get("Batch.State.Pending"),
+        BatchItemState.Running => Localizer.Get("Batch.State.Running"),
+        BatchItemState.Success => Localizer.Get("Batch.State.Success"),
+        BatchItemState.Manual => Localizer.Get("Batch.State.Manual"),
+        BatchItemState.Skipped => Localizer.Get("Batch.State.Skipped"),
+        _ => Localizer.Get("Batch.State.Failed")
     };
 }
 
@@ -74,13 +78,13 @@ public sealed class BatchLoginService
                 if (skipUnreachable && item.System.Probe == ProbeState.Offline)
                 {
                     item.State = BatchItemState.Skipped;
-                    item.Detail = "网络不可达，已跳过";
+                    item.Detail = Localizer.Get("Batch.Detail.Unreachable");
                     Changed?.Invoke();
                     continue;
                 }
 
                 item.State = BatchItemState.Running;
-                item.Detail = "正在登录…";
+                item.Detail = Localizer.Get("Batch.Detail.LoggingIn");
                 Changed?.Invoke();
 
                 LaunchResult result;
@@ -91,7 +95,7 @@ public sealed class BatchLoginService
                 catch (OperationCanceledException)
                 {
                     item.State = BatchItemState.Failed;
-                    item.Detail = "已中止";
+                    item.Detail = Localizer.Get("Batch.Detail.Aborted");
                     Changed?.Invoke();
                     break;
                 }
@@ -136,7 +140,7 @@ public sealed class BatchLoginService
 
     public string BuildReport()
     {
-        var lines = new List<string> { $"批量登录结果（{DateTime.Now:yyyy-MM-dd HH:mm}）" };
+        var lines = new List<string> { string.Format(Localizer.Get("Batch.ReportHeader"), DateTime.Now.ToString("yyyy-MM-dd HH:mm")) };
         foreach (var i in _items)
             lines.Add($"[{i.StateText}] {i.Name}（{i.SidClient}）：{i.Detail}");
         return string.Join(Environment.NewLine, lines);

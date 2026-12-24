@@ -57,25 +57,25 @@ public static class StartupManager
         try
         {
             var desktop = Environment.GetFolderPath(Environment.SpecialFolder.DesktopDirectory);
-            var link = Path.Combine(desktop, "SAP 登录管理器.lnk");
+            var link = Path.Combine(desktop, Localizer.Get("App.Title") + ".lnk");
 
             var shellType = Type.GetTypeFromProgID("WScript.Shell");
-            if (shellType is null) { message = "系统不支持创建快捷方式"; return false; }
+            if (shellType is null) { message = Localizer.Get("Startup.Unsupported"); return false; }
 
             dynamic shell = Activator.CreateInstance(shellType)!;
             dynamic shortcut = shell.CreateShortcut(link);
             shortcut.TargetPath = ExecutablePath;
             shortcut.WorkingDirectory = Path.GetDirectoryName(ExecutablePath) ?? "";
             shortcut.IconLocation = ExecutablePath + ",0";
-            shortcut.Description = "SAP 登录管理器";
+            shortcut.Description = Localizer.Get("App.Title");
             shortcut.Save();
 
-            message = "已创建桌面快捷方式";
+            message = Localizer.Get("Startup.ShortcutCreated");
             return true;
         }
         catch (Exception ex)
         {
-            message = "创建快捷方式失败：" + ex.Message;
+            message = string.Format(Localizer.Get("Startup.Failed"), ex.Message);
             return false;
         }
     }

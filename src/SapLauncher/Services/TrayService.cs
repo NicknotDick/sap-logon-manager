@@ -8,6 +8,7 @@ namespace SapLauncher.Services;
 public sealed class TrayService : IDisposable
 {
     private readonly NotifyIcon _icon;
+    private readonly ToolStripMenuItem _show, _search, _sync, _lockItem, _exit;
 
     public event Action? ShowRequested;
     public event Action? SearchRequested;
@@ -23,27 +24,27 @@ public sealed class TrayService : IDisposable
             Font = new Font("Microsoft YaHei UI", 9f)
         };
 
-        var show = new ToolStripMenuItem(Localizer.Get("App.Title")) { Font = new Font("Microsoft YaHei UI", 9f, System.Drawing.FontStyle.Bold) };
-        show.Click += (_, _) => ShowRequested?.Invoke();
-        menu.Items.Add(show);
+        _show = new ToolStripMenuItem(Localizer.Get("App.Title")) { Font = new Font("Microsoft YaHei UI", 9f, System.Drawing.FontStyle.Bold) };
+        _show.Click += (_, _) => ShowRequested?.Invoke();
+        menu.Items.Add(_show);
         menu.Items.Add(new ToolStripSeparator());
 
-        var search = new ToolStripMenuItem("快速搜索");
-        search.Click += (_, _) => SearchRequested?.Invoke();
-        menu.Items.Add(search);
+        _search = new ToolStripMenuItem(Localizer.Get("Tray.Search"));
+        _search.Click += (_, _) => SearchRequested?.Invoke();
+        menu.Items.Add(_search);
 
-        var sync = new ToolStripMenuItem(Localizer.Get("Btn.Sync"));
-        sync.Click += (_, _) => SyncRequested?.Invoke();
-        menu.Items.Add(sync);
+        _sync = new ToolStripMenuItem(Localizer.Get("Btn.Sync"));
+        _sync.Click += (_, _) => SyncRequested?.Invoke();
+        menu.Items.Add(_sync);
 
-        var lockItem = new ToolStripMenuItem("锁定");
-        lockItem.Click += (_, _) => LockRequested?.Invoke();
-        menu.Items.Add(lockItem);
+        _lockItem = new ToolStripMenuItem(Localizer.Get("Tray.Lock"));
+        _lockItem.Click += (_, _) => LockRequested?.Invoke();
+        menu.Items.Add(_lockItem);
         menu.Items.Add(new ToolStripSeparator());
 
-        var exit = new ToolStripMenuItem("退出");
-        exit.Click += (_, _) => ExitRequested?.Invoke();
-        menu.Items.Add(exit);
+        _exit = new ToolStripMenuItem(Localizer.Get("Tray.Exit"));
+        _exit.Click += (_, _) => ExitRequested?.Invoke();
+        menu.Items.Add(_exit);
 
         Icon? icon = null;
         try
@@ -57,10 +58,25 @@ public sealed class TrayService : IDisposable
         {
             Visible = true,
             Icon = icon ?? SystemIcons.Application,
-            Text = Localizer.Get("App.Title"),
-            ContextMenuStrip = menu
+            ContextMenuStrip = menu,
+            Text = Localizer.Get("App.Title")
         };
         _icon.DoubleClick += (_, _) => ShowRequested?.Invoke();
+    }
+
+    /// <summary>界面语言切换后刷新托盘菜单与提示文字。</summary>
+    public void UpdateTexts()
+    {
+        try
+        {
+            _show.Text = Localizer.Get("App.Title");
+            _search.Text = Localizer.Get("Tray.Search");
+            _sync.Text = Localizer.Get("Btn.Sync");
+            _lockItem.Text = Localizer.Get("Tray.Lock");
+            _exit.Text = Localizer.Get("Tray.Exit");
+            _icon.Text = Localizer.Get("App.Title");
+        }
+        catch { }
     }
 
     public void ShowBalloon(string title, string text, bool warning = false)

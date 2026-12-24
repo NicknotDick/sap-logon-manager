@@ -142,6 +142,19 @@
                     </StackPanel>
                 </Border>
 
+                <!-- 窗口行为 -->
+                <TextBlock Text="{DynamicResource Settings.WindowBehavior}" Style="{StaticResource Text.Caption}" Margin="0,18,0,6" />
+                <Border Background="{DynamicResource Brush.Surface}" CornerRadius="9" BorderBrush="{DynamicResource Brush.Border}"
+                        BorderThickness="1" Padding="16,12">
+                    <StackPanel>
+                        <CheckBox x:Name="EdgeDockCheck" Content="{DynamicResource Settings.EdgeDock}" Margin="0,4,0,4" />
+                        <TextBlock Text="{DynamicResource Settings.EdgeDockHint}" Style="{StaticResource Text.Caption}"
+                                   TextWrapping="Wrap" Margin="24,0,0,10" LineHeight="18" />
+                        <CheckBox x:Name="StartCompactCheck" Content="{DynamicResource Settings.StartCompact}"
+                                  Margin="0,8,0,4" />
+                    </StackPanel>
+                </Border>
+
                 <!-- 数据 -->
                 <TextBlock Text="{DynamicResource Settings.Data}" Style="{StaticResource Text.Caption}" Margin="0,18,0,6" />
                 <Border Background="{DynamicResource Brush.Surface}" CornerRadius="9" BorderBrush="{DynamicResource Brush.Border}"

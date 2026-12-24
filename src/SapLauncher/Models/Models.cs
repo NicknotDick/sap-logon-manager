@@ -1,6 +1,7 @@
 using System.ComponentModel;
 using System.Runtime.CompilerServices;
 using System.Text.Json.Serialization;
+using SapLauncher.Services;
 
 namespace SapLauncher.Models;
 
@@ -132,8 +133,8 @@ public class SapSystem : ObservableObject
     [JsonIgnore]
     public string ConnectionText => Kind switch
     {
-        ConnKind.LoadBalanced => $"消息服务器 {MessageServer}",
-        ConnKind.Router when IsRouter => $"经 Router → {Host}:{Port}",
+        ConnKind.LoadBalanced => string.Format(Localizer.Get("Row.Connection.LoadBalanced"), MessageServer),
+        ConnKind.Router when IsRouter => string.Format(Localizer.Get("Row.Connection.Router"), $"{Host}:{Port}"),
         _ => $"{Host}:{Port}"
     };
 
@@ -165,7 +166,18 @@ public class SapSystem : ObservableObject
     public string ClientText => string.IsNullOrWhiteSpace(LastClient) ? "—" : LastClient;
 
     [JsonIgnore]
-    public string LoginText => LastLogin is null ? "未登录" : $"上次 {LastLogin:MM-dd HH:mm} · {LoginCount} 次";
+    public string LoginText => LastLogin is null
+        ? Localizer.Get("Row.NeverLogin")
+        : string.Format(Localizer.Get("Row.LastLoginFmt"), LastLogin.Value, LoginCount);
+
+    /// <summary>切换界面语言后刷新本地化派生文本。</summary>
+    public void RefreshLocalization()
+    {
+        OnPropertyChanged(nameof(LoginText));
+        OnPropertyChanged(nameof(ConnectionText));
+        OnPropertyChanged(nameof(AccountLine));
+        OnPropertyChanged(nameof(Tooltip));
+    }
 
     /// <summary>账号附加段（无默认账号时为空，用于行内显示）。</summary>
     [JsonIgnore]
@@ -173,7 +185,9 @@ public class SapSystem : ObservableObject
 
     [JsonIgnore]
     public string Tooltip =>
-        $"{DisplayName}\n系统 ID：{Sid}\n连接：{ConnectionText}\nRouter：{(IsRouter ? Router : "无")}\n备注：{(string.IsNullOrWhiteSpace(Memo) ? "无" : Memo)}";
+        DisplayName + "\n" + string.Format(Localizer.Get("Row.TipFields"), Sid, ConnectionText,
+            IsRouter ? Router : Localizer.Get("Row.None"),
+            string.IsNullOrWhiteSpace(Memo) ? Localizer.Get("Row.None") : Memo);
 }
 
 /// <summary>凭据（仅存在于加密库中）。</summary>
@@ -273,6 +287,23 @@ public class AppSettings
     public string WorkDir { get; set; } = @"C:\SAPWorkDir";
     public bool SeenSecurityNotice { get; set; }
     public bool ReuseSession { get; set; } = true;
+
+    /// <summary>界面布局模式：Full=完整模式（A），Compact=竖向精简模式（D）。</summary>
+    public string UiMode { get; set; } = "Compact";
+    /// <summary>竖向精简模式下，窗口靠近屏幕左/右边缘时自动缩进为窄条（默认开启）。</summary>
+    public bool EdgeDockEnabled { get; set; } = true;
+    /// <summary>贴边缩进停靠侧：Right=右边缘，Left=左边缘。</summary>
+    public string DockEdge { get; set; } = "Right";
+}
+
+/// <summary>全局最近一次成功登录的参数快照（仅存账号名，不含密码）。</summary>
+public class LastLogonInfo
+{
+    public string SystemUuid { get; set; } = "";
+    public string Client { get; set; } = "";
+    public string User { get; set; } = "";
+    public string Language { get; set; } = "ZH";
+    public DateTime At { get; set; }
 }
 
 /// <summary>manifest.json 根对象（不含任何密钥）。</summary>
@@ -283,6 +314,8 @@ public class ManifestData
     public List<GroupDef> Groups { get; set; } = new();
     public List<ScriptDef> Scripts { get; set; } = new();
     public AppSettings Settings { get; set; } = new();
+    /// <summary>全局最近一次登录参数，用于前台「上次登录客户端」一键登录。</summary>
+    public LastLogonInfo? LastLogon { get; set; }
 }
 
 public class SyncResult
@@ -299,9 +332,11 @@ public class SyncResult
     public List<string> Details { get; } = new();
 
     public string Summary => Failed
-        ? $"同步失败：{Error}"
-        : $"新增 {Added} · 更新 {Updated}" + (Renamed > 0 ? $" · 改名 {Renamed}" : "") +
-          (Stale > 0 ? $" · 失效 {Stale}" : "") + $" · 共 {Total} 条 · {ElapsedMs}ms";
+        ? string.Format(Localizer.Get("Sync.Failed"), Error)
+        : string.Format(Localizer.Get("Sync.Summary"), Added, Updated)
+          + (Renamed > 0 ? string.Format(Localizer.Get("Sync.Renamed"), Renamed) : "")
+          + (Stale > 0 ? string.Format(Localizer.Get("Sync.Stale"), Stale) : "")
+          + string.Format(Localizer.Get("Sync.Total"), Total, ElapsedMs);
 }
 
 public enum LaunchOutcome

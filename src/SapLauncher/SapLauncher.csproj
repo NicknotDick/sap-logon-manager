@@ -34,6 +34,8 @@
 
   <ItemGroup>
     <Resource Include="Assets\app.ico" />
+    <Resource Include="Assets\app-logo-256.png" />
+    <Resource Include="Assets\wechat-qr.png" />
   </ItemGroup>
 
 </Project>

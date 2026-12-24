@@ -51,3 +51,8 @@ docs/*
 *-插图版.pdf
 release-parts/
 build/verify-run/
+
+# 本地界面测试数据与临时截图（防止误传真实连接/账号信息）
+build/*-data/
+build/shot-*
+build/final-*

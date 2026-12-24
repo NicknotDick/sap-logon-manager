@@ -77,6 +77,8 @@ public partial class BatchWindow : Window
             system.LoginCount++;
             system.LastClient = client;
             AccountService.MarkLoggedInClient(system, client);
+            var lang = cred?.Language ?? "ZH";
+            LastLogonService.Record(system, cred, client, lang);
             system.IsNew = false;
         }
         return result;

@@ -48,7 +48,7 @@ public partial class ScriptsWindow : Window
 
     private void OnNew(object sender, RoutedEventArgs e)
     {
-        var dlg = new InputDialog(Localizer.Get("Script.New"), Localizer.Get("Script.Name"), "新脚本") { Owner = this };
+        var dlg = new InputDialog(Localizer.Get("Script.New"), Localizer.Get("Script.Name"), Localizer.Get("Scripts.NewDefault")) { Owner = this };
         if (dlg.ShowDialog() != true || string.IsNullOrWhiteSpace(dlg.Value)) return;
         var def = AppServices.Scripts.Create(dlg.Value);
         AppServices.Manifest.Save();

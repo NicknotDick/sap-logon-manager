@@ -90,7 +90,7 @@ public sealed class ScriptService
             var p = PathOf(def);
             return File.Exists(p) ? File.ReadAllText(p) : "";
         }
-        catch (Exception ex) { return "读取失败：" + ex.Message; }
+        catch (Exception ex) { return string.Format(Localizer.Get("Script.ReadFailed"), ex.Message); }
     }
 
     public void Write(ScriptDef def, string content) => File.WriteAllText(PathOf(def), content);
@@ -115,7 +115,7 @@ public sealed class ScriptService
         try
         {
             var path = PathOf(def);
-            if (!File.Exists(path)) return (false, "脚本文件不存在");
+            if (!File.Exists(path)) return (false, Localizer.Get("Script.FileMissing"));
 
             var psi = new ProcessStartInfo("cscript.exe")
             {
@@ -137,7 +137,7 @@ public sealed class ScriptService
             var text = (output + error).Trim();
             var ok = proc.ExitCode == 0;
             Log.Info($"执行脚本 {def.Name}：退出码 {proc.ExitCode}");
-            return (ok, string.IsNullOrWhiteSpace(text) ? (ok ? "执行完成" : "执行失败") : text);
+            return (ok, string.IsNullOrWhiteSpace(text) ? (ok ? Localizer.Get("Script.Done") : Localizer.Get("Script.Failed")) : text);
         }
         catch (Exception ex)
         {

@@ -39,7 +39,7 @@
                         <StackPanel Grid.Column="2">
                             <TextBlock Text="{DynamicResource Editor.Env}" Style="{StaticResource Text.Caption}" Margin="0,0,0,5" />
                             <ComboBox x:Name="EnvBox">
-                                <ComboBoxItem Content="自动识别" Tag="Unknown" />
+                                <ComboBoxItem Content="{DynamicResource Editor.AutoDetect}" Tag="Unknown" />
                                 <ComboBoxItem Content="DEV" Tag="Dev" />
                                 <ComboBoxItem Content="QAS" Tag="Qas" />
                                 <ComboBoxItem Content="PRD" Tag="Prd" />

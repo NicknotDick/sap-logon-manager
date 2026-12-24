@@ -43,7 +43,7 @@ public partial class VaultDialog : Window
 
             try
             {
-                var ok = await WindowsHelloService.VerifyAsync("验证以解锁 SAP 登录管理器");
+                var ok = await WindowsHelloService.VerifyAsync(Localizer.Get("Hello.Prompt"));
                 if (!ok) return;
                 if (AppServices.Vault.Unlock(saved, out _))
                 {
@@ -84,7 +84,7 @@ public partial class VaultDialog : Window
                 CurrentPanel.Visibility = Visibility.Visible;
                 ConfirmPanel.Visibility = Visibility.Visible;
                 RememberBox.Visibility = Visibility.Collapsed;
-                MainLabel.Text = Localizer.Get("Unlock.Password") + "（新）";
+                MainLabel.Text = Localizer.Get("Unlock.Password") + Localizer.Get("Vault.NewSuffix");
                 OkButton.Content = Localizer.Get("Btn.Save");
                 HintText.Text = Localizer.Get("Unlock.Hint");
                 RecoverButton.Visibility = Visibility.Collapsed;
@@ -254,7 +254,7 @@ public partial class VaultDialog : Window
             return;
         }
 
-        var dlg = new InputDialog("用 Windows 密码解锁", "请输入当前 Windows 账户密码", "", secret: true) { Owner = this };
+        var dlg = new InputDialog(Localizer.Get("Hello.DialogTitle"), Localizer.Get("Hello.DialogPrompt"), "", secret: true) { Owner = this };
         if (dlg.ShowDialog() != true || string.IsNullOrEmpty(dlg.Value)) return;
 
         if (!WindowsCredentialService.VerifyCurrentUserPassword(dlg.Value))

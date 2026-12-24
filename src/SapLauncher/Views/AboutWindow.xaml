@@ -32,6 +32,18 @@
                         VerticalAlignment="Center" Content="{DynamicResource About.CheckUpdate}"
                         Click="OnCheckUpdate" />
             </Grid>
+            <!-- 更多资讯：微信公众号二维码 -->
+            <TextBlock Text="{DynamicResource About.MoreInfo}" Style="{StaticResource Text.Caption}" Margin="0,16,0,6" />
+            <Border Background="{DynamicResource Brush.SurfaceAlt}" BorderBrush="{DynamicResource Brush.Border}"
+                    BorderThickness="1" CornerRadius="10" Padding="10,10,10,9">
+                <StackPanel>
+                    <Image x:Name="WeChatQrImage" Stretch="Uniform" HorizontalAlignment="Stretch"
+                           RenderOptions.BitmapScalingMode="HighQuality" SnapsToDevicePixels="True"
+                           Source="pack://application:,,,/Assets/wechat-qr.png" />
+                    <TextBlock Text="{DynamicResource About.WeChatHint}" TextWrapping="Wrap" FontSize="11.5"
+                               Foreground="{DynamicResource Brush.TextDim}" Margin="2,9,2,1" LineHeight="18" />
+                </StackPanel>
+            </Border>
             <TextBlock Text="{DynamicResource About.Disclaimer}" TextWrapping="Wrap" FontSize="11"
                        Foreground="{DynamicResource Brush.TextMuted}" Margin="0,14,0,0" LineHeight="17" />
             <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" Margin="0,20,0,0">

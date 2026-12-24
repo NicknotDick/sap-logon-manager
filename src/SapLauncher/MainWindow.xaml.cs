@@ -3,8 +3,10 @@ using System.ComponentModel;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Input;
+using System.Windows.Interop;
 using System.Windows.Media;
 using System.Windows.Media.Animation;
+using System.Windows.Media.Imaging;
 using System.Windows.Threading;
 using SapLauncher.Models;
 using SapLauncher.Services;
@@ -37,6 +39,46 @@ public partial class MainWindow : Window
     private DispatcherTimer? _activityTimer;
     private bool _syncing;
     private bool _forceClose;
+    private bool _wasMinimized;
+
+    // ---- 界面模式 A（完整）/ D（竖向精简 + 贴边缩进） ----
+    private HwndSource? _hwndSource;
+    private const int WM_NCHITTEST = 0x0084;
+    private const int HTCLIENT = 1;
+    private DataTemplate? _fullRowTemplate;
+    private DataTemplate? _compactRowTemplate;
+    private DispatcherTimer? _dockTimer;
+    private bool _docked;
+    private bool _docking;
+    private double _undockedLeft, _undockedTop, _undockedWidth, _undockedHeight;
+    /// <summary>贴边方向：左 / 右 / 顶部。</summary>
+    private enum DockSide { Left, Right, Top }
+
+    /// <summary>鼠标离开窗口的起始时刻，用于延时隐藏。</summary>
+    private DateTime _awaySince = DateTime.MinValue;
+    /// <summary>隐藏后是否允许「鼠标到边缘滑出」：需先离开边缘感应区一次，避免刚隐藏又被立刻弹出。</summary>
+    private bool _canReveal = true;
+    /// <summary>本次显示周期内鼠标是否进入过窗口：避免任务栏/托盘唤出窗口后被贴边逻辑立刻隐藏。</summary>
+    private bool _wasHovered;
+    /// <summary>当前隐藏到哪条边。</summary>
+    private DockSide _dockSide = DockSide.Right;
+    /// <summary>精简模式自绘拖拽状态（不走系统拖动循环，避免 Windows 半屏吸附/顶部最大化）。</summary>
+    private bool _manualDrag;
+    private Point _dragOffset;
+    // 贴边滑入/滑出动画（缓动，QQ 风格）
+    private DispatcherTimer? _slideTimer;
+    private DateTime _slideStartUtc;
+    private double _slideFromLeft, _slideFromTop, _slideToLeft, _slideToTop;
+    private int _slideMs;
+    private bool _slideEaseOut;
+    private bool _sliding;
+    /// <summary>窗口与停靠边的距离在该阈值内视为「已靠边」。</summary>
+    private const double DockThresholdPx = 20;
+    /// <summary>鼠标距屏幕边缘在该阈值内视为「靠近边缘」。</summary>
+    private const double EdgeHoverPx = 24;
+    /// <summary>鼠标离开靠边窗口后延时隐藏（毫秒）。</summary>
+    private const int HideDelayMs = 800;
+    private const double CompactWidth = 280;
 
     /// <summary>当前已打开的快速搜索窗口，避免热键连发叠加多个模态窗口。</summary>
     private QuickSearchWindow? _quickSearch;
@@ -67,13 +109,20 @@ public partial class MainWindow : Window
     public MainWindow()
     {
         InitializeComponent();
+        Loaded += (_, _) => UpdateCaptionIconPixels();
+        DpiChanged += (_, _) => UpdateCaptionIconPixels();
         WindowTheme.Apply(this);
         DataContext = _visible;
 
         SourceInitialized += OnSourceInitialized;
         Loaded += OnLoaded;
         Closing += OnClosing;
+        StateChanged += OnWindowStateChanged;
+        Activated += OnWindowActivatedUndock;
         PreviewKeyDown += OnPreviewKeyDown;
+        CaptionBar.PreviewMouseLeftButtonDown += OnCaptionMouseDown;
+        CaptionBar.PreviewMouseMove += OnCaptionMouseMove;
+        CaptionBar.PreviewMouseLeftButtonUp += OnCaptionMouseUp;
         SystemList.PreviewMouseRightButtonDown += OnListRightButtonDown;
         SystemList.PreviewMouseLeftButtonDown += OnListPressDown;
         SystemList.PreviewMouseMove += OnListMouseMove;
@@ -93,8 +142,520 @@ public partial class MainWindow : Window
         ApplyFilter();
         RefreshDefaultUsers();
         UpdateLockState();
+        ApplyUiMode();
 
         InitActivityRefresh();
+    }
+
+    // ==================== 界面模式 A（完整）/ D（竖向精简 + 贴边缩进） ====================
+
+    /// <summary>从 256×256 高清母图按当前屏幕物理像素精确解码标题图标，避免 16 帧拉伸模糊。</summary>
+    private void UpdateCaptionIconPixels()
+    {
+        try
+        {
+            var dpi = VisualTreeHelper.GetDpi(this).DpiScaleX;
+            var px = Math.Max(24, (int)Math.Round(16 * dpi));
+            var bmp = new BitmapImage();
+            bmp.BeginInit();
+            bmp.UriSource = new Uri("pack://application:,,,/Assets/app-logo-256.png", UriKind.Absolute);
+            bmp.DecodePixelWidth = px;
+            bmp.DecodePixelHeight = px;
+            bmp.CacheOption = BitmapCacheOption.OnLoad;
+            bmp.EndInit();
+            bmp.Freeze();
+            CaptionIcon.Source = bmp;
+        }
+        catch { }
+    }
+
+    /// <summary>
+    /// 按设置应用的界面模式；完整模式保留原布局，精简模式收窄为竖向常驻条。
+    /// reposition=false 时只切换布局可见性/模板/图标（用于最大化状态下切到正常模式）。
+    /// </summary>
+    internal void ApplyUiMode(bool reposition = true)
+    {
+        var compact = AppServices.Settings.UiMode == "Compact";
+        // 精简模式不存在最大化形态：若当前处于最大化（完整模式）则先还原为普通窗口
+        if (compact && WindowState == WindowState.Maximized) WindowState = WindowState.Normal;
+        StopSlide();
+        // 只有贴边滑出的精简窗口需要保持在顶层；切回完整模式时取消置顶
+        if (!compact) Topmost = false;
+        _fullRowTemplate ??= SystemList.ItemTemplate;
+        _compactRowTemplate ??= FindResource("CompactRowTemplate") as DataTemplate;
+
+        ToolbarRow.Visibility = compact ? Visibility.Collapsed : Visibility.Visible;
+        LastLogonBar.Visibility = compact ? Visibility.Collapsed : Visibility.Visible;
+        CompactHeader.Visibility = compact ? Visibility.Visible : Visibility.Collapsed;
+        SideBar.Visibility = compact ? Visibility.Collapsed : Visibility.Visible;
+        SideCol.Width = compact ? new GridLength(0) : new GridLength(212);
+        StatusBarRow.Visibility = compact ? Visibility.Collapsed : Visibility.Visible;
+        MainBody.Margin = compact ? new Thickness(10, 0, 10, 10) : new Thickness(18, 0, 18, 0);
+        SystemList.ItemTemplate = compact ? _compactRowTemplate : _fullRowTemplate;
+        // 精简模式：禁用系统缩放（避免 Windows 半屏吸附），标题栏改为自绘拖拽；完整模式恢复系统行为
+        ResizeMode = compact ? ResizeMode.NoResize : ResizeMode.CanResize;
+        System.Windows.Shell.WindowChrome.SetIsHitTestVisibleInChrome(CaptionBar, compact);
+        // 精简模式下列表滚动条调细为默认宽度的一半；完整模式恢复默认粗细
+        if (compact && FindResource("ScrollBar.Compact") is Style compactBar)
+            SystemList.Resources[typeof(System.Windows.Controls.Primitives.ScrollBar)] = compactBar;
+        else
+            SystemList.Resources.Remove(typeof(System.Windows.Controls.Primitives.ScrollBar));
+        CaptionTitle.Visibility = Visibility.Visible;   // 标题栏左上角始终显示软件名称
+        // 精简模式窗口窄，收紧图标与标题边距，避免软件名被省略号截断
+        CaptionTitleWrap.Margin = compact ? new Thickness(10, 0, 4, 0) : new Thickness(14, 0, 8, 0);
+        CaptionIcon.Margin = compact ? new Thickness(0, 0, 6, 0) : new Thickness(0, 0, 7, 0);
+        CapMaxBtn.Visibility = compact ? Visibility.Collapsed : Visibility.Visible;   // 精简模式不可最大化，隐藏以让出标题空间
+
+        if (compact)
+        {
+            // 精简模式：显示左箭头（点击切换成正常模式）
+            ModeIconLeft.Visibility = Visibility.Visible;
+            ModeIconRight.Visibility = Visibility.Collapsed;
+            ModeToggleBtn.ToolTip = Localizer.Get("Mode.ToFull");
+        }
+        else
+        {
+            // 正常模式：显示右箭头（点击切换成精简模式）
+            ModeIconLeft.Visibility = Visibility.Collapsed;
+            ModeIconRight.Visibility = Visibility.Visible;
+            ModeToggleBtn.ToolTip = Localizer.Get("Mode.ToCompact");
+        }
+
+        if (reposition)
+        {
+            _docked = false;
+            var wa = WorkAreaDip;
+            if (compact)
+            {
+                MinWidth = 260; MinHeight = 400;
+                Width = CompactWidth;
+                Height = Math.Max(440, Math.Min(wa.Height - 40, 620));
+                Left = wa.Right - CompactWidth - 40;
+                Top = wa.Top + 40;
+            }
+            else
+            {
+                MinWidth = 900; MinHeight = 560;
+                Width = 1140; Height = 740;
+                Left = wa.Left + Math.Max(0, (wa.Width - Width) / 2);
+                Top = wa.Top + Math.Max(0, (wa.Height - Height) / 2);
+            }
+        }
+        else
+        {
+            MinWidth = compact ? 260 : 900;
+            MinHeight = compact ? 400 : 560;
+        }
+
+        if (compact)
+        {
+            _dockTimer ??= CreateDockTimer();
+            _dockTimer.Start();
+        }
+        else
+        {
+            _dockTimer?.Stop();
+        }
+
+        UpdateMaxGlyph();
+        UpdateSelectionUi();   // 精简模式不显示批量操作条
+        foreach (var s in AppServices.Manifest.Data.Systems) s.RefreshLocalization();
+        RefreshLastLogonUi();
+        _tray?.UpdateTexts();
+    }
+
+    /// <summary>刷新「上次登录客户端」展示文本与按钮启用状态；未登录过时置灰。</summary>
+    private void RefreshLastLogonUi()
+    {
+        var snap = LastLogonService.Snapshot;
+        var can = LastLogonService.HasValidTarget;
+        var text = snap is null ? Localizer.Get("LastLogon.None") : LastLogonService.Describe();
+        var hint = snap is null ? Localizer.Get("LastLogon.NoneHint") : Localizer.Get("LastLogon.Hint");
+        LastLogonText.Text = text;
+        LastLogonHint.Text = hint;
+        CompactLastLogonText.Text = text;
+        CompactLastLogonHint.Text = hint;
+        LastLogonBtn.IsEnabled = can;
+        CompactLastLogonBtn.IsEnabled = can;
+    }
+
+    /// <summary>点击「上次登录客户端」：按全局最近一次的客户端 + 账号 + 语言直接登录。</summary>
+    private async void OnLastLogonClick(object sender, RoutedEventArgs e)
+    {
+        if (!EnsureUnlocked()) return;
+        var resolved = LastLogonService.Resolve();
+        if (resolved is null)
+        {
+            ShowToast(Localizer.Get("LastLogon.Unavailable"), true);
+            RefreshLastLogonUi();
+            return;
+        }
+        var (system, cred, _, lang) = resolved.Value;
+        SystemList.SelectedItem = system;
+        await LoginAsync(system, cred, languageOverride: lang);
+        RefreshLastLogonUi();
+    }
+
+    /// <summary>QQ 效率模式风格切换：完整模式 A ↔ 竖向精简模式 D。</summary>
+    private void OnModeToggleClick(object sender, RoutedEventArgs e)
+    {
+        var s = AppServices.Settings;
+        s.UiMode = s.UiMode == "Compact" ? "Full" : "Compact";
+        AppServices.Manifest.Save();
+        ApplyUiMode();
+    }
+
+    private void OnCaptionMinClick(object sender, RoutedEventArgs e) => SystemCommands.MinimizeWindow(this);
+
+    /// <summary>从最小化恢复（点击任务栏图标等）时：更新按钮字形，若隐藏于边缘则先展开。</summary>
+    private void OnWindowStateChanged(object? sender, EventArgs e)
+    {
+        if (WindowState == WindowState.Maximized)
+        {
+            UpdateMaxGlyph();
+            // 精简模式下最大化（含双击标题栏等系统触发）：自动切到正常模式的最大化
+            if (AppServices.Settings.UiMode == "Compact")
+            {
+                AppServices.Settings.UiMode = "Full";
+                AppServices.Manifest.Save();
+                ApplyUiMode(reposition: false);
+                // 还原时的窗口尺寸改为完整模式默认尺寸
+                Width = 1140; Height = 740;
+            }
+        }
+        else if (WindowState == WindowState.Normal)
+        {
+            UpdateMaxGlyph();
+            if (_wasMinimized)
+            {
+                if (_docked) Undock();
+                ShowInTaskbar = true;
+                Activate();
+            }
+        }
+        _wasMinimized = WindowState == WindowState.Minimized;
+    }
+
+    /// <summary>同步最大化/还原图标显示（矢量方框图标，替代字体符号避免不协调）。</summary>
+    private void UpdateMaxGlyph()
+    {
+        var max = WindowState == WindowState.Maximized;
+        CapMaxIcon.Visibility = max ? Visibility.Collapsed : Visibility.Visible;
+        CapRestoreIcon.Visibility = max ? Visibility.Visible : Visibility.Collapsed;
+    }
+
+    private void OnCaptionMaxClick(object sender, RoutedEventArgs e)
+    {
+        if (WindowState == WindowState.Maximized)
+        {
+            SystemCommands.RestoreWindow(this);
+        }
+        else
+        {
+            // 精简模式下点最大化：先切到正常模式（完整布局），再最大化
+            if (AppServices.Settings.UiMode == "Compact")
+            {
+                AppServices.Settings.UiMode = "Full";
+                AppServices.Manifest.Save();
+                ApplyUiMode();   // 先恢复完整布局的 1140×740 窗口
+            }
+            SystemCommands.MaximizeWindow(this);
+        }
+        UpdateMaxGlyph();
+    }
+
+    private void OnCaptionCloseClick(object sender, RoutedEventArgs e) => Close();
+
+    /// <summary>窗口被激活（如点击任务栏图标）时若正隐藏在屏幕边缘，先滑出显示，避免“点任务栏看不到窗口”。</summary>
+    private void OnWindowActivatedUndock(object? sender, EventArgs e)
+    {
+        if (_docked && WindowState == WindowState.Normal) Undock();
+    }
+
+    /// <summary>
+    /// 主屏工作区（WPF DIP 单位）。统一用 SystemParameters.WorkArea，
+    /// 避免与 WinForms Screen 的物理像素混用导致高 DPI 下窗口被算到屏幕外。
+    /// </summary>
+    private static Rect WorkAreaDip => SystemParameters.WorkArea;
+
+    private DispatcherTimer CreateDockTimer()
+    {
+        var timer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(150) };
+        timer.Tick += OnDockTick;
+        return timer;
+    }
+
+    // ==================== 贴边滑入/滑出缓动动画 ====================
+
+    private DispatcherTimer CreateSlideTimer()
+    {
+        var timer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(15) };
+        timer.Tick += OnSlideTick;
+        return timer;
+    }
+
+    /// <summary>以缓动方式把窗口移动到目标位置（easeOut=true 用于滑出，false 用于收回）。</summary>
+    private void StartSlide(double toLeft, double toTop, int ms, bool easeOut)
+    {
+        _slideTimer?.Stop();
+        _slideFromLeft = Left; _slideFromTop = Top;
+        _slideToLeft = toLeft; _slideToTop = toTop;
+        _slideStartUtc = DateTime.UtcNow;
+        _slideMs = Math.Max(1, ms);
+        _slideEaseOut = easeOut;
+        _sliding = true;
+        _slideTimer ??= CreateSlideTimer();
+        _slideTimer.Start();
+    }
+
+    private void OnSlideTick(object? sender, EventArgs e)
+    {
+        var t = Math.Min(1.0, (DateTime.UtcNow - _slideStartUtc).TotalMilliseconds / _slideMs);
+        // 滑出：三次缓出（先快后慢，贴近 QQ）；收回：二次缓入
+        var k = _slideEaseOut ? 1 - Math.Pow(1 - t, 3) : t * t;
+        Left = _slideFromLeft + (_slideToLeft - _slideFromLeft) * k;
+        Top = _slideFromTop + (_slideToTop - _slideFromTop) * k;
+        if (t >= 1.0)
+        {
+            _slideTimer!.Stop();
+            _sliding = false;
+            if (_docked) Topmost = false;   // 已完全收回边缘，恢复普通窗口层级
+        }
+    }
+
+    private void StopSlide()
+    {
+        _slideTimer?.Stop();
+        _sliding = false;
+    }
+
+    /// <summary>光标在屏幕 DIP 坐标系中的位置（与 WorkArea 同一坐标系）。</summary>
+    private Point CursorDip()
+    {
+        var cursor = System.Windows.Forms.Cursor.Position;
+        var p = PointFromScreen(new Point(cursor.X, cursor.Y));
+        return new Point(Left + p.X, Top + p.Y);
+    }
+
+    // ==================== 精简模式自绘拖拽（屏蔽 Windows 半屏吸附 / 顶部最大化） ====================
+
+    private static bool IsInsideButton(DependencyObject? src)
+    {
+        while (src is not null)
+        {
+            if (src is System.Windows.Controls.Primitives.ButtonBase) return true;
+            src = src is System.Windows.Media.Visual || src is System.Windows.Media.Media3D.Visual3D
+                ? System.Windows.Media.VisualTreeHelper.GetParent(src)
+                : LogicalTreeHelper.GetParent(src);
+        }
+        return false;
+    }
+
+    private void OnCaptionMouseDown(object sender, MouseButtonEventArgs e)
+    {
+        if (AppServices.Settings.UiMode != "Compact") return;
+        if (e.OriginalSource is DependencyObject d && IsInsideButton(d)) return;
+        if (e.ClickCount >= 2) { e.Handled = true; return; }   // 精简模式双击标题栏不做最大化
+        StopSlide();
+        _manualDrag = true;
+        var cur = CursorDip();
+        _dragOffset = new Point(cur.X - Left, cur.Y - Top);
+        CaptionBar.CaptureMouse();
+        e.Handled = true;
+    }
+
+    private void OnCaptionMouseMove(object sender, MouseEventArgs e)
+    {
+        if (!_manualDrag) return;
+        if (e.LeftButton != MouseButtonState.Pressed)
+        {
+            EndManualDrag();
+            return;
+        }
+        var wa = WorkAreaDip;
+        var cur = CursorDip();
+        // 限制在屏幕工作区内拖动；拖到边缘即精确贴边，随后由计时器负责隐藏
+        var x = Math.Max(wa.Left, Math.Min(cur.X - _dragOffset.X, wa.Right - Width));
+        var y = Math.Max(wa.Top, Math.Min(cur.Y - _dragOffset.Y, wa.Bottom - Height));
+        Left = x;
+        Top = y;
+        e.Handled = true;
+    }
+
+    private void OnCaptionMouseUp(object sender, MouseButtonEventArgs e)
+    {
+        if (!_manualDrag) return;
+        EndManualDrag();
+        // 若拖离了所有边缘（不再处于贴边显示态），取消置顶，避免一直压在其他窗口上
+        var wa = WorkAreaDip;
+        var nearEdge = Math.Abs(Left - wa.Left) <= DockThresholdPx ||
+                       Math.Abs(wa.Right - (Left + Width)) <= DockThresholdPx ||
+                       Math.Abs(Top - wa.Top) <= DockThresholdPx;
+        if (!nearEdge) Topmost = false;
+        e.Handled = true;
+    }
+
+    private void EndManualDrag()
+    {
+        _manualDrag = false;
+        if (CaptionBar.IsMouseCaptured) CaptionBar.ReleaseMouseCapture();
+    }
+
+    /// <summary>
+    /// 贴边隐藏统一由计时器判定：
+    ///  · 显示态：窗口靠住左 / 右 / 顶部边缘（≤20 DIP），且鼠标离开窗口超过延时 → 隐藏到该边缘之外；
+    ///  · 隐藏态：光标进入隐藏边缘的感应区 → 滑出贴边显示；隐藏后须先离开感应区一次才允许再次滑出。
+    /// </summary>
+    private void OnDockTick(object? sender, EventArgs e)
+    {
+        if (_docking || _sliding) return;
+        if (AppServices.Settings.UiMode != "Compact" || !AppServices.Settings.EdgeDockEnabled) return;
+        if (WindowState != WindowState.Normal || !IsVisible) return;
+
+        var wa = WorkAreaDip;
+        var curDip = CursorDip();
+
+        if (_docked)
+        {
+            bool reveal = _dockSide switch
+            {
+                DockSide.Left => curDip.X <= wa.Left + EdgeHoverPx &&
+                                 curDip.Y >= Top - 8 && curDip.Y <= Top + Height + 8,
+                DockSide.Right => curDip.X >= wa.Right - EdgeHoverPx &&
+                                  curDip.Y >= Top - 8 && curDip.Y <= Top + Height + 8,
+                _ => curDip.Y <= wa.Top + EdgeHoverPx &&
+                     curDip.X >= Left - 16 && curDip.X <= Left + Width + 16,
+            };
+            if (!reveal)
+            {
+                // 光标已离开边缘感应区，下一次靠近才允许滑出
+                _canReveal = true;
+                return;
+            }
+            if (_canReveal)
+            {
+                _canReveal = false;
+                Undock();
+            }
+            return;
+        }
+
+        var p = PointFromScreen(new Point(System.Windows.Forms.Cursor.Position.X,
+                                          System.Windows.Forms.Cursor.Position.Y));
+        var inside = p.X >= 0 && p.X <= ActualWidth && p.Y >= 0 && p.Y <= ActualHeight;
+        if (inside || IsMouseOver)
+        {
+            _wasHovered = true;
+            _awaySince = DateTime.MinValue;
+            return;
+        }
+
+        // 动态判断窗口最贴近哪条边：左 / 右 / 顶部（阈值内取距离最小者）
+        var leftGap = Math.Abs(Left - wa.Left);
+        var rightGap = Math.Abs(wa.Right - (Left + Width));
+        var topGap = Math.Abs(Top - wa.Top);
+        DockSide? side = null;
+        var best = DockThresholdPx + 0.001;
+        if (leftGap <= DockThresholdPx && leftGap < best) { best = leftGap; side = DockSide.Left; }
+        if (rightGap <= DockThresholdPx && rightGap < best) { best = rightGap; side = DockSide.Right; }
+        if (topGap <= DockThresholdPx && topGap < best) { best = topGap; side = DockSide.Top; }
+
+        if (!_wasHovered || side is null)
+        {
+            _awaySince = DateTime.MinValue;
+            return;
+        }
+
+        if (_awaySince == DateTime.MinValue) _awaySince = DateTime.Now;
+        if ((DateTime.Now - _awaySince).TotalMilliseconds >= HideDelayMs)
+            DockToEdge(side.Value);
+    }
+
+    /// <summary>贴边隐藏：把整个窗口移出对应屏幕边缘（左 / 右 / 顶部）之外，鼠标靠近该边缘再滑出。</summary>
+    private void DockToEdge(DockSide side)
+    {
+        if (_docking || _docked) return;
+        _docking = true;
+        try
+        {
+            _undockedLeft = Left; _undockedTop = Top;
+            _undockedWidth = Width; _undockedHeight = Height;
+            var wa = WorkAreaDip;
+            double targetLeft = Left, targetTop = Top;
+            switch (side)
+            {
+                case DockSide.Left:
+                    targetTop = Math.Max(wa.Top, Math.Min(Top, wa.Bottom - Height));
+                    targetLeft = wa.Left - Width;
+                    break;
+                case DockSide.Right:
+                    targetTop = Math.Max(wa.Top, Math.Min(Top, wa.Bottom - Height));
+                    targetLeft = wa.Right;
+                    break;
+                default: // Top
+                    targetLeft = Math.Max(wa.Left, Math.Min(Left, wa.Right - Width));
+                    targetTop = wa.Top - Height;
+                    break;
+            }
+            if (IsVisible && WindowState == WindowState.Normal)
+                StartSlide(targetLeft, targetTop, 200, easeOut: false);
+            else
+            {
+                Left = targetLeft;
+                Top = targetTop;
+                Topmost = false;
+            }
+            _dockSide = side;
+            _docked = true;
+            _canReveal = false;
+            _wasHovered = false;
+            _awaySince = DateTime.MinValue;
+        }
+        finally { _docking = false; }
+    }
+
+    /// <summary>从贴边隐藏态滑出为 280px 竖向精简窗口（贴住刚才隐藏的那条边完整可见）。</summary>
+    private void Undock()
+    {
+        if (_docking || !_docked) return;
+        _docking = true;
+        try
+        {
+            var wa = WorkAreaDip;
+            var w = _undockedWidth > 0 ? Math.Min(_undockedWidth, wa.Width) : CompactWidth;
+            var h = _undockedHeight > 0 ? Math.Min(_undockedHeight, wa.Height) : Math.Max(440, wa.Height - 80);
+            Width = w;
+            Height = h;
+            double targetLeft, targetTop;
+            switch (_dockSide)
+            {
+                case DockSide.Left:
+                    targetLeft = wa.Left;
+                    targetTop = Math.Max(wa.Top, Math.Min(_undockedTop, wa.Bottom - h));
+                    break;
+                case DockSide.Right:
+                    targetLeft = wa.Right - w;
+                    targetTop = Math.Max(wa.Top, Math.Min(_undockedTop, wa.Bottom - h));
+                    break;
+                default: // Top
+                    targetLeft = Math.Max(wa.Left, Math.Min(_undockedLeft, wa.Right - w));
+                    targetTop = wa.Top;
+                    break;
+            }
+            Topmost = true;   // 滑出时置顶显示，避免被资源管理器等窗口遮挡
+            if (IsVisible && WindowState == WindowState.Normal)
+                StartSlide(targetLeft, targetTop, 240, easeOut: true);
+            else
+            {
+                Left = targetLeft;
+                Top = targetTop;
+            }
+            _docked = false;
+            _canReveal = false;
+            _wasHovered = false;
+            _awaySince = DateTime.MinValue;
+        }
+        finally { _docking = false; }
     }
 
     /// <summary>
@@ -170,8 +731,26 @@ public partial class MainWindow : Window
         Show();
     }
 
+    private IntPtr WndProc(IntPtr hwnd, int msg, IntPtr wParam, IntPtr lParam, ref bool handled)
+    {
+        if (msg == WM_NCHITTEST && AppServices.Settings.UiMode == "Compact")
+        {
+            handled = true;
+            return new IntPtr(HTCLIENT);
+        }
+        return IntPtr.Zero;
+    }
+
     private void OnSourceInitialized(object? sender, EventArgs e)
     {
+        // 精简模式下整个窗口按客户区处理：标题栏由 WPF 自绘拖拽，
+        // 不走系统 HTCAPTION，彻底避免 Windows 半屏吸附与拖到顶部最大化。
+        if (PresentationSource.FromVisual(this) is HwndSource src)
+        {
+            _hwndSource = src;
+            src.AddHook(WndProc);
+        }
+
         // 「跟随系统」主题：监听系统深浅色切换广播（仅需主窗口挂一次）
         SystemThemeWatcher.Attach(this);
 
@@ -195,7 +774,7 @@ public partial class MainWindow : Window
         _tray.ShowRequested += RestoreFromTray;
         _tray.SearchRequested += ShowQuickSearch;
         _tray.SyncRequested += async () => await SyncAsync(true);
-        _tray.LockRequested += () => { LockVault(); ShowToast("凭据库已锁定"); };
+        _tray.LockRequested += () => { LockVault(); ShowToast(Localizer.Get("Toast.VaultLocked")); };
         _tray.ExitRequested += ExitApp;
 
         _watcher = new LandscapeWatcher();
@@ -206,7 +785,7 @@ public partial class MainWindow : Window
         _locker.Locked += () =>
         {
             UpdateLockState();
-            ShowToast("闲置超时，凭据库已锁定");
+            ShowToast(Localizer.Get("Toast.IdleLocked"));
         };
         _locker.Start();
 
@@ -226,7 +805,7 @@ public partial class MainWindow : Window
             {
                 e.Cancel = true;
                 Hide();
-                _tray?.ShowBalloon(Localizer.Get("App.Title"), "已最小化到托盘，按 " + AppServices.Settings.Hotkey + " 快速搜索");
+                _tray?.ShowBalloon(Localizer.Get("App.Title"), string.Format(Localizer.Get("Tray.MinimizedHint"), AppServices.Settings.Hotkey));
                 return;
             }
             Cleanup();
@@ -247,6 +826,7 @@ public partial class MainWindow : Window
     private void Cleanup()
     {
         try { _activityTimer?.Stop(); } catch { }
+        try { _dockTimer?.Stop(); } catch { }
         try { _hotkey?.Dispose(); } catch { }
         try { _watcher?.Dispose(); } catch { }
         try { _locker?.Dispose(); } catch { }
@@ -317,6 +897,7 @@ public partial class MainWindow : Window
 
         EmptyState.Visibility = _visible.Count == 0 ? Visibility.Visible : Visibility.Collapsed;
         UpdateSelectionUi();
+        RefreshLastLogonUi();
     }
 
     private static bool Matches(SapSystem s, string key)
@@ -350,6 +931,14 @@ public partial class MainWindow : Window
     private void OnSearchChanged(object sender, TextChangedEventArgs e)
     {
         _search = SearchBox.Text;
+        if (IsLoaded) ApplyFilter();
+    }
+
+    /// <summary>竖向精简模式搜索框：与完整模式共用同一筛选状态。</summary>
+    private void OnCompactSearchChanged(object sender, TextChangedEventArgs e)
+    {
+        SearchBox.Text = CompactSearchBox.Text;
+        _search = CompactSearchBox.Text;
         if (IsLoaded) ApplyFilter();
     }
 
@@ -410,7 +999,7 @@ public partial class MainWindow : Window
             SystemList.ReleaseMouseCapture();
             Cursor = Cursors.Arrow;
             AppServices.Manifest.Save();
-            ShowToast("排序已保存（自定义）");
+            ShowToast(Localizer.Get("Toast.SortSavedCustom"));
         }
         CancelPress();
     }
@@ -429,7 +1018,7 @@ public partial class MainWindow : Window
         _dragging = true;
         SystemList.CaptureMouse();
         Cursor = Cursors.SizeAll;
-        ShowToast("拖动到目标位置以调整顺序，松手保存");
+        ShowToast(Localizer.Get("Toast.DragHint"));
     }
 
     /// <summary>若不是自定义排序，则把当前显示顺序固化为 SortOrder，并切到「自定义」。</summary>
@@ -466,7 +1055,7 @@ public partial class MainWindow : Window
                 dragging = true;
                 rb.CaptureMouse();
                 Cursor = Cursors.SizeAll;
-                ShowToast("拖到目标分组位置以调整顺序，松手保存");
+                ShowToast(Localizer.Get("Toast.DragGroupHint"));
             };
             timer.Start();
         };
@@ -488,7 +1077,7 @@ public partial class MainWindow : Window
             {
                 AppServices.Manifest.Save();
                 BuildGroups();
-                ShowToast("分组顺序已保存");
+                ShowToast(Localizer.Get("Toast.GroupOrderSaved"));
             }
         };
     }
@@ -806,7 +1395,7 @@ public partial class MainWindow : Window
             }
         }
 
-        ShowToast("正在登录 " + system.DisplayName + " …");
+        ShowToast(string.Format(Localizer.Get("Toast.LoggingIn"), system.DisplayName));
         // 语言优先用右键二级菜单所选；未指定时仍用账号保存的语言（空则 ZH）
         var loginLang = string.IsNullOrWhiteSpace(languageOverride) ? (cred?.Language ?? "ZH") : languageOverride;
         var result = await AppServices.Launch.LaunchAsync(system, cred, AppServices.Settings, client,
@@ -819,6 +1408,8 @@ public partial class MainWindow : Window
             system.LoginCount++;
             system.LastClient = client;
             AccountService.MarkLoggedInClient(system, client);
+            // 全局「上次登录客户端」：记录本次系统 + 客户端 + 账号 + 语言
+            LastLogonService.Record(system, cred, client, loginLang);
             system.IsNew = false;
             if (cred is not null) system.DefaultUser = cred.Display;
             AppServices.Manifest.Save();
@@ -883,7 +1474,9 @@ public partial class MainWindow : Window
     private void UpdateSelectionUi()
     {
         int count = AppServices.Manifest.Data.Systems.Count(s => s.IsSelected);
-        BatchBar.Visibility = count > 0 ? Visibility.Visible : Visibility.Collapsed;
+        // 精简模式不显示批量操作条
+        var showBatch = count > 0 && AppServices.Settings.UiMode != "Compact";
+        BatchBar.Visibility = showBatch ? Visibility.Visible : Visibility.Collapsed;
         BatchText.Text = string.Format(Localizer.Get("Status.Selected"), count);
         LoginSelectedButton.Content = Localizer.Get("Ctx.Login") + " (" + count + ")";
         SelectionText.Text = count > 0 ? string.Format(Localizer.Get("Status.Selected"), count) : "";
@@ -1156,7 +1749,7 @@ public partial class MainWindow : Window
         ApplyFilter();
 
         var groupName = dlg.SelectedGroup ?? Localizer.Get("Editor.GroupNone");
-        ShowToast($"已移动 {moved} 个连接到「{groupName}」");
+        ShowToast(string.Format(Localizer.Get("Toast.MovedToGroup"), moved, groupName));
     }
 
     private void OnCtxClearNew(object sender, RoutedEventArgs e)
@@ -1190,7 +1783,7 @@ public partial class MainWindow : Window
         BatchOps.Delete(AppServices.Manifest.Data.Systems, targets);
         AppServices.Manifest.Save();
         ApplyFilter();
-        ShowToast($"已删除 {targets.Count} 个连接");
+        ShowToast(string.Format(Localizer.Get("Toast.DeletedConnections"), targets.Count));
     }
 
     // ==================== 新增 ====================
@@ -1237,7 +1830,7 @@ public partial class MainWindow : Window
         BuildGroups();
         RefreshDefaultUsers();
         ApplyFilter();
-        ShowToast("已新增 " + dlg.ResultSystem.DisplayName);
+        ShowToast(string.Format(Localizer.Get("Toast.AddedConnection"), dlg.ResultSystem.DisplayName));
     }
 
     // ==================== 设置 / 关于 / 快速搜索 ====================

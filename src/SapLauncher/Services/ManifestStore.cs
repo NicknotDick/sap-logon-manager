@@ -22,6 +22,7 @@ public sealed class ManifestStore
     public void Load()
     {
         AppPaths.EnsureAll();
+        Data = new ManifestData();   // 目标目录没有 manifest 时重置，避免沿用上一次加载的数据
         try
         {
             if (File.Exists(AppPaths.Manifest))
@@ -51,6 +52,10 @@ public sealed class ManifestStore
         Data.Systems ??= new List<SapSystem>();
         Data.Groups ??= new List<GroupDef>();
         Data.Scripts ??= new List<ScriptDef>();
+        // 界面模式与停靠侧只接受已知取值，异常值回退默认（默认竖向精简模式）
+        if (Data.Settings.UiMode != "Full" && Data.Settings.UiMode != "Compact")
+            Data.Settings.UiMode = "Compact";
+        if (Data.Settings.DockEdge != "Left") Data.Settings.DockEdge = "Right";
 
         // 老数据兼容：新字段「登录过的客户端」在旧 manifest / 旧快照里不存在。
         // 用原有 LastClient（登录成功时记录的最后客户端）作为种子迁移一次，
@@ -111,7 +116,7 @@ public sealed class ManifestStore
         var latest = BackupFiles.FirstOrDefault();
         if (latest is null)
         {
-            message = "没有可用快照";
+            message = Localizer.Get("Manifest.NoSnapshot");
             return false;
         }
 
@@ -119,16 +124,16 @@ public sealed class ManifestStore
         {
             var json = File.ReadAllText(latest);
             var data = JsonSerializer.Deserialize<ManifestData>(json, Options);
-            if (data is null) { message = "快照内容无效"; return false; }
+            if (data is null) { message = Localizer.Get("Manifest.InvalidSnapshot"); return false; }
             Data = data;
             Normalize(); // 与 Load 相同的兜底与老数据迁移，保证回滚后行为一致
             Save();
-            message = "已回滚到 " + Path.GetFileName(latest);
+            message = string.Format(Localizer.Get("Manifest.RolledBack"), Path.GetFileName(latest));
             return true;
         }
         catch (Exception ex)
         {
-            message = "回滚失败：" + ex.Message;
+            message = string.Format(Localizer.Get("Manifest.RollbackFailed"), ex.Message);
             return false;
         }
     }

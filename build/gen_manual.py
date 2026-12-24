@@ -123,7 +123,7 @@ p("中英双语版 · Chinese-English Bilingual Edition",
   font_size=11, alignment="center", font_color=GREY, space_after=18)
 kv([
     ("软件版本 / Version", BUILD_TAG),
-    ("发行版本 / Release", "v1.6.5"),
+    ("发行版本 / Release", "v1.7.0"),
     ("文档日期 / Date", DOC_DATE),
     ("适用平台 / Platform", "Windows 10 / 11（64 位）/ 64-bit"),
     ("SAP 客户端 / SAP GUI", "7.40 及以上（已在 8.0 实测）/ 7.40 or later (verified on 8.0)"),
@@ -217,7 +217,7 @@ ul([
     "双击 SAP登录管理器.exe 启动程序。/ Double-click SAP登录管理器.exe to launch the program.",
     "主密码是可选的：默认不启用保护，直接进入；需要时勾选「启用主密码保护」并设置至少 6 位。/ The master password is optional: the program opens directly by default; check “Enable master password protection” to set one of at least 6 characters.",
     "点击右上角「自动获取现有配置」（快捷键 F5），扫描本机 SAP Logon 并列出全部系统。/ Click “Sync from SAP Logon” (F5) to scan and list all systems.",
-    "双击某个系统（或点其「登录」按钮），填入账号密码，勾选「保存密码并自动登录」后保存。/ Double-click a system (or click “Log on”), enter credentials and check “Save password and log on automatically”.",
+    "双击某个系统（或选中后按 Enter、或右键选「登录」），填入账号密码，勾选「保存密码并自动登录」后保存。/ Double-click a system (or select it and press Enter, or right-click → Log on), enter credentials and check “Save password and log on automatically”.",
     "之后登录只需双击，即直达 SAP 系统界面。/ From then on, a double-click opens the SAP system directly.",
 ], ordered=True)
 note("未启用主密码时，安全性依赖 Windows 账户登录与文件权限（凭据文件仅当前用户可读）；共享电脑上建议启用主密码。"
@@ -238,7 +238,7 @@ fig("main.png", "主界面全貌：工具栏、分组导航、系统列表与状
 
 h2("4.1 系统列表", "4.1 System List")
 zh("每行展示：环境徽标（DEV 绿 / QAS 橙 / PRD 红）· 系统名 · SID · 连接方式 · 上次登录时间 · 客户端 · "
-   "连通性圆点 · 收藏星标 · 登录按钮。行内蓝色文字为该系统当前的默认登录账号；账号绑定姓名后显示为「姓名 (账号)」。")
+   "通状态指示灯 · 收藏星标；列表行不再显示「登录」文字按钮。双击行、选中按 Enter 或右键菜单「登录」均可登录。行内蓝色文字为该系统当前的默认登录账号；账号绑定姓名后显示为「姓名 (账号)」。")
 en("Each row shows: environment badge (DEV green / QAS orange / PRD red), system name, SID, connection "
    "mode, last logon time, client, connectivity dot, favorite star and the logon button. Blue text is the "
    "default account; with a display name bound it renders as “Name (Account)”.")
@@ -254,7 +254,7 @@ h2("4.3 连通性指示", "4.3 Connectivity Indicator")
 zh("绿色 = 可连通；红色 = 不可达；黄色 = 检测中。经 Router 的系统探测 Router 端口（3299），负载均衡系统探测消息服务器端口（3600）。")
 en("Green = reachable; red = unreachable; yellow = probing. Router-based systems probe the Router port "
    "(3299); load-balanced systems probe the message server port (3600).")
-fig("main-rows.png", "系统列表：连接参数、客户端、连通性圆点与登录按钮", "System list: connection parameters, client, connectivity dot and logon button", 400)
+fig("main-rows.png", "系统列表：连接参数、客户端与联通状态指示灯", "System list: connection parameters, client and connectivity indicator", 400)
 
 h2("4.4 连通状态即时刷新（v1.6.0 起）", "4.4 Live Connectivity Refresh (since v1.6.0)")
 zh("连通状态在下列时机自动重新探测，无需手动刷新：")
@@ -418,6 +418,9 @@ zh("状态栏左下角显示当前构建版本，格式为 GURURU+YYYYMMDDHHMM�
 en("The status bar (bottom-left) shows the build version in GURURU+YYYYMMDDHHMM format (build timestamp, "
    "minute precision), also displayed in the About window. In the About window the data-directory path is "
    "clickable and opens the folder directly in Explorer.")
+zh("「关于」窗口下方新增「更多资讯」栏目，展示微信公众号二维码：微信扫码或搜一搜「SAP散修」即可关注，获取版本更新与使用技巧。")
+en("The About window also has a More Info section with the WeChat official-account QR code: scan it or search "
+   "“SAP散修” on WeChat to follow for release notes and tips.")
 fig("about.png", "关于窗口中的版本标识与数据目录", "Version tag and data directory in the About window", 300)
 
 h2("9.8 粘贴新建", "9.8 Paste to Create")
@@ -469,6 +472,56 @@ note("检查更新需要联网，只读取 GitHub 公开发布信息，不上传
      "Update checks require internet access and only read public GitHub release data — no local connections, "
      "accounts or credentials are ever uploaded. The daily check date is stored in update-check.txt in the data "
      "folder; a failed check is not retried that day, but About → Check for Updates remains available.")
+
+h2("9.12 上次登录客户端", "9.12 Last Logon Client")
+zh("主界面上方（竖向精简模式在顶部卡片）显示「上次登录客户端」快捷条，记录全局最近一次成功登录的"
+   "系统、客户端号、账号与登录语言。点击「一键登录」，即按这四项参数直接登录，无需再选连接、客户端或语言。"
+   "每次登录成功后自动刷新该记录；批量登录成功也会同步更新。")
+en("A “Last Logon Client” bar at the top of the main window (a top card in compact vertical mode) keeps "
+   "the system, client number, account and language of the most recent successful logon. Click “Log on now” "
+   "to log on with those four parameters directly, without selecting the connection, client or language again. "
+   "The record refreshes after every successful logon, including batch logons.")
+zh("若还没有成功登录过，或该连接已被删除，按钮自动置灰并显示「暂无上次登录记录」。"
+   "快照只保存账号名，不含密码；密码始终留在加密凭据库中，且仅记录在本机 manifest.json 内。")
+en("If no logon has succeeded yet, or the recorded system has been deleted, the button is disabled and shows "
+   "“No previous logon”. The snapshot stores only the account name, never the password — passwords stay in the "
+   "encrypted local vault, and the snapshot is kept in the local manifest.json.")
+note("点击「一键登录」时，若对应账号的凭据已被删除或凭据库处于锁定状态，程序会先提示解锁；"
+     "仍无法解析凭据时会给出提示，需手动登录一次以重建记录。生产系统二次确认与不可达提示仍按原规则生效。",
+     "When using “Log on now”, the app asks to unlock the vault if needed. If the credential no longer exists, "
+     "a notice is shown and one manual logon is required to rebuild the record. Production confirmation and "
+     "unreachable-host prompts still follow the normal rules.")
+
+h2("9.13 界面模式：完整 / 竖向精简与贴边缩进",
+   "9.13 Layout Modes: Full / Compact Vertical & Edge Docking")
+zh("标题栏右上角、紧邻最小化按钮左侧的模式切换按钮可在两种界面间随时切换（悬停显示提示）。"
+   "正常模式显示右箭头，点击后切换为竖向精简模式；精简模式显示左箭头，点击后回到正常模式。")
+en("The mode toggle button in the title bar, right next to the Minimize button, switches between the two layouts "
+   "at any time (hover for a tooltip). Normal mode shows a right arrow (click to switch to compact vertical mode); "
+   "compact mode shows a left arrow (click to return to normal mode).")
+ul([
+    "完整模式（A）：保留侧边分组、工具栏、连接列表与状态栏，顶部显示「上次登录客户端」快捷条。/ Full mode: sidebar groups, toolbar, connection list and status bar, with the Last Logon Client bar at the top.",
+    "竖向精简模式（D）：窗口收窄为 280px 竖向常驻条，顶部集成搜索框与「上次登录客户端」卡片，下方为精简系统列表。/ Compact vertical mode: a 280px vertical strip with search and the Last Logon Client card at the top, followed by a compact system list.",
+], ordered=True)
+zh("精简模式下不提供批量登录（底部不显示批量操作条）。精简模式没有最大化形态：在精简模式点击最大化会先切换为正常模式再最大化；"
+   "若窗口正处于最大化状态，点击模式按钮切换到精简模式会自动还原为普通窗口并改为竖向精简显示。")
+en("Batch logon is not available in compact mode (no batch action bar at the bottom). Compact mode has no "
+   "maximized form: clicking Maximize in compact mode switches to normal mode first and then maximizes the "
+   "window; switching to compact mode while the window is maximized restores it to a normal window and shows "
+   "the compact vertical layout.")
+zh("设置 → 窗口行为提供以下选项，设置后即时生效并记忆到下次启动：")
+en("Settings → Window behavior offers the following options; changes apply immediately and are remembered:")
+kv([
+    ("靠近屏幕边缘自动缩进 / Auto-dock near screen edge",
+     "开启后，精简模式下把窗口拖到屏幕左/右边缘或顶部边缘（约 20px 内）即自动隐藏到该边缘之外；鼠标移到对应屏幕边缘即缓缓滑出显示（滑出时置顶，不会被资源管理器等窗口遮挡），离开后缓缓收回（缓动动画）。精简模式拖动时不会触发 Windows 半屏吸附，拖到顶部也不会最大化 / In compact mode, dragging the window within ~20px of the left, right or top screen edge hides it just outside that edge; move the pointer to that screen edge to slide it back in smoothly (shown on top of other windows while revealed), and it slides back out after the pointer leaves (eased animation). Windows half-screen snapping is suppressed while dragging, and dragging to the top does not maximize the window"),
+    ("启动时使用竖向精简模式 / Start in compact mode",
+     "下次启动直接进入精简模式；关闭则进入完整模式 / Start in compact mode instead of full mode"),
+], key_width=225)
+note("「靠近屏幕边缘自动缩进」关闭后，精简模式窗口不会自动收起，仍可手动切换回完整模式。"
+     "切换模式与贴边设置保存在 manifest.json，不影响连接或凭据；窗口靠近边缘判定以主显示器工作区为准（避开任务栏）。",
+     "When auto-dock is off, the compact window stays expanded and you can still switch back to full mode "
+     "manually. Layout settings are saved in manifest.json and never affect connections or credentials. Edge "
+     "detection uses the primary monitor's working area (excluding the taskbar).")
 
 # ============================== 10. 登录机制与故障排查 ==============================
 h1("10. 登录机制与故障排查", "10. Logon Mechanism & Troubleshooting")
@@ -612,7 +665,9 @@ zh("按时间倒序列出的版本更新摘要：")
 en("Release notes in reverse chronological order:")
 tbl(["版本 / Ver", "日期 / Date", "更新摘要 / Summary"],
     [
-     ["v1.6.5", DOC_DATE,
+     ["v1.7.0", DOC_DATE,
+      "新增「上次登录客户端」一键登录；完整/竖向精简双模式与贴边缩进。"],
+     ["v1.6.5", "2026-11-25",
       "新增「查找更新」与每日启动检查；快速搜索右击选账号/语言。"],
      ["v1.6.4", "2026-11-24",
       "新增「跟随系统」主题，随 Windows 深浅色实时切换并同步标题栏。"],

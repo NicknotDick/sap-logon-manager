@@ -7,8 +7,32 @@ namespace SapLauncher.Services;
 /// <summary>单实例：第二个进程通过命名管道把「唤出窗口」指令发给已运行实例。</summary>
 public sealed class SingleInstance : IDisposable
 {
-    private static readonly string MutexName = "Local\\SapLauncher_" + Environment.UserName;
-    private static readonly string PipeName = "SapLauncherPipe_" + Environment.UserName;
+    private static string MutexName = "Local\\SapLauncher_" + Environment.UserName;
+    private static string PipeName = "SapLauncherPipe_" + Environment.UserName;
+
+    /// <summary>
+    /// 按数据目录区分单实例作用域：默认数据目录沿用原有名称（保持升级兼容）；
+    /// 通过 --datadir / 便携模式使用其它目录时使用独立互斥名与管道，互不干扰。
+    /// </summary>
+    public static void Configure(string? dataRoot)
+    {
+        var defaultRoot = Path.Combine(
+            Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "SapLauncher");
+        var isDefault = string.IsNullOrWhiteSpace(dataRoot) ||
+            string.Equals(Path.GetFullPath(dataRoot).TrimEnd('\\'), Path.GetFullPath(defaultRoot).TrimEnd('\\'),
+                StringComparison.OrdinalIgnoreCase);
+        if (isDefault)
+        {
+            MutexName = "Local\\SapLauncher_" + Environment.UserName;
+            PipeName = "SapLauncherPipe_" + Environment.UserName;
+            return;
+        }
+        var key = Path.GetFullPath(dataRoot!).TrimEnd('\\').ToLowerInvariant();
+        using var sha = System.Security.Cryptography.SHA256.Create();
+        var hash = Convert.ToHexString(sha.ComputeHash(Encoding.UTF8.GetBytes(key)))[..8];
+        MutexName = "Local\\SapLauncher_" + Environment.UserName + "_" + hash;
+        PipeName = "SapLauncherPipe_" + Environment.UserName + "_" + hash;
+    }
 
     private Mutex? _mutex;
     private CancellationTokenSource? _cts;

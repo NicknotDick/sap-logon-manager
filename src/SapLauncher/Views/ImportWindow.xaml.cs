@@ -17,7 +17,7 @@ public partial class ImportWindow : Window
     {
         var dlg = new Microsoft.Win32.OpenFileDialog
         {
-            Filter = "SAP 连接包 (*.json;*.sapsync)|*.json;*.sapsync|所有文件 (*.*)|*.*"
+            Filter = Localizer.Get("Import.Filter")
         };
         if (dlg.ShowDialog() != true) return;
 
@@ -56,7 +56,7 @@ public partial class ImportWindow : Window
             credCount = ExportImportService.ImportCredentials(_bundle, AppServices.Vault, ExportPasswordBox.Password);
             if (credCount < 0)
             {
-                MessageBox.Show(this, "导出密码错误，凭据未导入（连接信息已导入）。", Localizer.Get("App.Title"),
+                MessageBox.Show(this, Localizer.Get("Import.WrongPassword"), Localizer.Get("App.Title"),
                     MessageBoxButton.OK, MessageBoxImage.Warning);
                 credCount = 0;
             }
@@ -64,7 +64,7 @@ public partial class ImportWindow : Window
 
         AppServices.Manifest.Save();
         var message = string.Format(Localizer.Get("Import.Done"), added, updated, skipped);
-        if (credCount > 0) message += $"\n凭据导入 {credCount} 条";
+        if (credCount > 0) message += "\n" + string.Format(Localizer.Get("Import.CredImported"), credCount);
         MessageBox.Show(this, message, Localizer.Get("App.Title"), MessageBoxButton.OK, MessageBoxImage.Information);
 
         DialogResult = true;

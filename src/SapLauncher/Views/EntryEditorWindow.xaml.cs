@@ -87,7 +87,7 @@ public partial class EntryEditorWindow : Window
 
         if (!AppServices.Vault.IsUnlocked)
         {
-            VaultHint.Text = Localizer.Get("Msg.Locked") + "，密码不会被保存。";
+            VaultHint.Text = Localizer.Get("Msg.Locked") + " " + Localizer.Get("Editor.PwdNotSaved");
             VaultHint.Visibility = Visibility.Visible;
             PasswordBox2.IsEnabled = false;
             RememberBox.IsChecked = false;

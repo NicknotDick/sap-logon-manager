@@ -66,6 +66,8 @@ public static class SelfTest
         {
             if (UpdateChecker.CompareTags("v1.6.4", "v1.6.5") <= 0)
                 throw new InvalidOperationException("v1.6.5 应比 v1.6.4 新");
+            if (UpdateChecker.CompareTags("v1.6.5", "v1.7.0") <= 0)
+                throw new InvalidOperationException("v1.7.0 应比 v1.6.5 新");
             if (UpdateChecker.CompareTags("v1.6.4", "v1.10.0") <= 0)
                 throw new InvalidOperationException("v1.10.0 应比 v1.6.4 新");
             if (UpdateChecker.CompareTags("v1.6.4", "v1.6.4") != 0)
@@ -109,6 +111,57 @@ public static class SelfTest
             finally
             {
                 try { File.Delete(tmp); } catch { }
+            }
+        });
+
+        // 1f. 上次登录客户端 + 界面模式设置（沙箱内验证，不污染真实数据）
+        Check("上次登录客户端 / 界面模式与贴边设置", () =>
+        {
+            var original = AppPaths.Root;
+            var sandbox = Path.Combine(original, "selftest-lastlogon");
+            try
+            {
+                AppPaths.OverrideRoot(sandbox);
+                Directory.CreateDirectory(sandbox);
+                AppServices.Manifest.Load();
+                var data = AppServices.Manifest.Data;
+                if (data.Settings.UiMode != "Compact" || !data.Settings.EdgeDockEnabled || data.Settings.DockEdge != "Right")
+                    throw new InvalidOperationException("界面模式默认值不符（应为 Compact / 开启贴边 / 右边缘）");
+
+                var sys = new SapSystem { Uuid = "u-last", Name = "上次登录系统", Sid = "DQ1", Host = "1.2.3.4" };
+                data.Systems.Add(sys);
+                if (LastLogonService.HasValidTarget) throw new InvalidOperationException("无快照时不应可用");
+
+                LastLogonService.Record(sys,
+                    new Credential { User = "DEMO", Client = "300", Password = "x" }, "300", "en");
+                if (!LastLogonService.HasValidTarget) throw new InvalidOperationException("有快照且系统存在时应可用");
+                var desc = LastLogonService.Describe();
+                if (!desc.Contains("DEMO") || !desc.Contains("300") || !desc.Contains("EN"))
+                    throw new InvalidOperationException("上次登录描述缺少参数：" + desc);
+                if (LastLogonService.FormatAccount("425010055", "张三") != "张三(425010055)")
+                    throw new InvalidOperationException("有姓名时应显示为 姓名(账号)");
+                if (LastLogonService.FormatAccount("425010055", "") != "425010055")
+                    throw new InvalidOperationException("无姓名时应仅显示账号");
+                var snap = LastLogonService.Snapshot;
+                if (snap is null || snap.User != "DEMO" || snap.Language != "EN")
+                    throw new InvalidOperationException("上次登录快照参数不符");
+
+                data.Settings.UiMode = "Compact";
+                data.Settings.EdgeDockEnabled = false;
+                data.Settings.DockEdge = "Left";
+                AppServices.Manifest.Save();
+                AppServices.Manifest.Load();
+                if (AppServices.Settings.UiMode != "Compact" || AppServices.Settings.EdgeDockEnabled ||
+                    AppServices.Settings.DockEdge != "Left")
+                    throw new InvalidOperationException("界面模式设置未正确持久化");
+
+                sb.AppendLine("      上次登录参数记录 / 置灰判定 / 模式设置持久化正常");
+            }
+            finally
+            {
+                AppPaths.OverrideRoot(original);
+                AppServices.Manifest.Load();
+                try { Directory.Delete(sandbox, true); } catch { }
             }
         });
 

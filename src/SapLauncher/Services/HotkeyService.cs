@@ -21,19 +21,19 @@ public sealed class HotkeyService : IDisposable
             _source = PresentationSource.FromVisual(window) as HwndSource;
             if (_source is null)
             {
-                error = "窗口尚未完成初始化";
+                error = Localizer.Get("Hotkey.NotReady");
                 return false;
             }
 
             if (!TryParse(gesture, out var mods, out var vk))
             {
-                error = "无法识别快捷键：" + gesture;
+                error = string.Format(Localizer.Get("Hotkey.Unknown"), gesture);
                 return false;
             }
 
             if (!NativeMethods.RegisterHotKey(_source.Handle, _id, mods, vk))
             {
-                error = $"快捷键 {gesture} 已被其它程序占用";
+                error = string.Format(Localizer.Get("Hotkey.InUse"), gesture);
                 return false;
             }
 

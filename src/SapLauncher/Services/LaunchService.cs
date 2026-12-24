@@ -47,7 +47,7 @@ public sealed class LaunchService
             {
                 Outcome = LaunchOutcome.Failed,
                 Level = "L-1",
-                Message = "未检测到 SAP GUI，请先安装 SAP GUI for Windows"
+                Message = Localizer.Get("Msg.NoGui")
             };
 
         ct.ThrowIfCancellationRequested();
@@ -152,7 +152,7 @@ public sealed class LaunchService
                         if (ok)
                         {
                             Log.Info($"登录成功（L0）：{system.Name} / 客户端 {clientText} / 判定={how}");
-                            return Ok("L0", "已登录 " + system.DisplayName);
+                            return Ok("L0", string.Format(Localizer.Get("Launch.LoggedIn"), system.DisplayName));
                         }
                         if (guard is { FillCount: > 0 })
                         {
@@ -162,8 +162,7 @@ public sealed class LaunchService
                             {
                                 Outcome = LaunchOutcome.NeedsManualLogin,
                                 Level = "L0",
-                                Message = $"已自动向登录框填入 {credential!.User} 的密码，但 SAP 未接受。" +
-                                          "请右键连接 → 编辑凭据 更新密码，或联系管理员确认账号状态。"
+                                Message = string.Format(Localizer.Get("Launch.FillRejected"), credential!.User)
                             };
                         }
                         if (NativeMethods.IsSapLogonDialogVisible(system.Name) || LogonDialogGuard.AnyLogonDialogVisible())
@@ -186,7 +185,7 @@ public sealed class LaunchService
                         if (ok)
                         {
                             Log.Info($"登录成功（L0b）：{system.Name} / 判定={how}");
-                            return Ok("L0b", "已登录 " + system.DisplayName);
+                            return Ok("L0b", string.Format(Localizer.Get("Launch.LoggedIn"), system.DisplayName));
                         }
                     }
                     else
@@ -224,15 +223,14 @@ public sealed class LaunchService
                                                     d.Contains("Password", StringComparison.OrdinalIgnoreCase) ||
                                                     d.Contains("Change", StringComparison.OrdinalIgnoreCase) ||
                                                     d.Contains("修改", StringComparison.OrdinalIgnoreCase))
-                            ? "SAP 提示需要修改密码，账号密码已过期"
-                            : "密码错误、已被修改，或账号被锁定";
+                            ? Localizer.Get("Launch.PwdExpired")
+                            : Localizer.Get("Launch.PwdWrong");
 
                         return new LaunchResult
                         {
                             Outcome = LaunchOutcome.NeedsManualLogin,
                             Level = levelCmd == "-" ? "L1" : levelCmd,
-                            Message = $"SAP 拒绝了账号 {credential!.User}（客户端 {clientText}）：{reason}。" +
-                                      "请在登录框中输入，或右键连接 → 编辑凭据 更新密码。"
+                            Message = string.Format(Localizer.Get("Launch.Rejected"), credential!.User, clientText, reason)
                         };
                     }
 
@@ -244,7 +242,7 @@ public sealed class LaunchService
         }
         catch (OperationCanceledException)
         {
-            return new LaunchResult { Outcome = LaunchOutcome.Failed, Level = "-", Message = "已取消" };
+            return new LaunchResult { Outcome = LaunchOutcome.Failed, Level = "-", Message = Localizer.Get("Launch.Cancelled") };
         }
         catch (Exception ex)
         {

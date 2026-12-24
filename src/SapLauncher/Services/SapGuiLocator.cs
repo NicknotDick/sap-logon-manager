@@ -91,11 +91,11 @@ public static class SapGuiLocator
             var hasShcut = File.Exists(shcut);
             if (!hasLogon && !hasShcut) continue;
 
-            var version = "未知";
+            var version = Localizer.Get("SapGui.Unknown");
             try
             {
                 var vi = FileVersionInfo.GetVersionInfo(hasLogon ? logon : shcut);
-                version = FormatVersion(vi.ProductVersion ?? vi.FileVersion ?? "未知");
+                version = FormatVersion(vi.ProductVersion ?? vi.FileVersion ?? Localizer.Get("SapGui.Unknown"));
             }
             catch { }
 
@@ -110,7 +110,7 @@ public static class SapGuiLocator
         }
 
         LastProbed = probed;
-        return new SapGuiInfo(false, "", "", "", "未检测到", FindLandscape());
+        return new SapGuiInfo(false, "", "", "", Localizer.Get("SapGui.NotDetected"), FindLandscape());
     }
 
     /// <summary>把 InstallLocation/DisplayIcon 之类的值归一化成目录。</summary>

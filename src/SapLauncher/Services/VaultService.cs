@@ -47,14 +47,14 @@ public sealed class VaultService
         {
             if (!File.Exists(AppPaths.Vault))
             {
-                error = "凭据库不存在";
+                error = Localizer.Get("Vault.NotExist");
                 return false;
             }
 
             var data = File.ReadAllBytes(AppPaths.Vault);
             if (!TryParseHeader(data, out var iterations, out var salt, out var nonce, out var tag, out var cipher))
             {
-                error = "凭据库文件格式无效";
+                error = Localizer.Get("Vault.InvalidFormat");
                 return false;
             }
 
@@ -68,7 +68,7 @@ public sealed class VaultService
             catch (CryptographicException)
             {
                 Array.Clear(key);
-                error = "主密码错误，或凭据库已损坏";
+                error = Localizer.Get("Vault.WrongPassword");
                 return false;
             }
 
@@ -84,7 +84,7 @@ public sealed class VaultService
         catch (Exception ex)
         {
             Log.Error("解锁凭据库失败", ex);
-            error = "无法读取凭据库：" + ex.Message;
+            error = string.Format(Localizer.Get("Vault.ReadFailed"), ex.Message);
             return false;
         }
     }
@@ -98,7 +98,7 @@ public sealed class VaultService
 
     public void Save()
     {
-        if (_key is null) throw new InvalidOperationException("凭据库未解锁");
+        if (_key is null) throw new InvalidOperationException(Localizer.Get("Vault.Locked"));
 
         var payload = new VaultPayload { Items = _items };
         var plain = JsonSerializer.SerializeToUtf8Bytes(payload, ManifestStore.Options);
@@ -223,7 +223,7 @@ public sealed class VaultService
     public bool ChangePassword(string newPassword, out string error)
     {
         error = "";
-        if (_key is null) { error = "请先解锁"; return false; }
+        if (_key is null) { error = Localizer.Get("Vault.PleaseUnlock"); return false; }
         try
         {
             var newSalt = RandomNumberGenerator.GetBytes(SaltSize);

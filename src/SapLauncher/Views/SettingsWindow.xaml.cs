@@ -47,6 +47,8 @@ public partial class SettingsWindow : Window
         HotkeyBox.Text = s.Hotkey;
         StartupCheck.IsChecked = StartupManager.IsEnabled;
         TrayCheck.IsChecked = s.MinimizeToTray;
+        EdgeDockCheck.IsChecked = s.EdgeDockEnabled;
+        StartCompactCheck.IsChecked = s.UiMode == "Compact";
 
         var mode = Localizer.Get(AppPaths.IsPortable ? "Settings.ModePortable" : "Settings.ModeNormal");
         DataDirText.Text = Localizer.Get("Settings.DataDir") + ": " + AppPaths.Root + "\n" + mode;
@@ -166,10 +168,14 @@ public partial class SettingsWindow : Window
         s.Hotkey = string.IsNullOrWhiteSpace(HotkeyBox.Text) ? "Ctrl+Alt+S" : HotkeyBox.Text.Trim();
         s.MinimizeToTray = TrayCheck.IsChecked == true;
         s.GuiDir = GuiDirBox.Text.Trim();
+        s.EdgeDockEnabled = EdgeDockCheck.IsChecked == true;
+        s.UiMode = StartCompactCheck.IsChecked == true ? "Compact" : "Full";
 
         StartupManager.Set(StartupCheck.IsChecked == true);
 
         AppServices.Manifest.Save();
+        _owner.ApplyUiMode();
+
         // 路径可能变化：立即重新定位，主窗口状态栏随之更新
         AppServices.RefreshGui();
         ThemeManager.Apply(s.Theme);
@@ -178,7 +184,7 @@ public partial class SettingsWindow : Window
         WindowTheme.Refresh(_owner);
 
         StatusText.Text = Localizer.Get("Settings.Saved");
-        MessageBox.Show(this, Localizer.Get("Settings.Saved") + "\n\n热键修改需重启程序生效。",
+        MessageBox.Show(this, Localizer.Get("Settings.Saved") + "\n\n" + Localizer.Get("Settings.HotkeyRestartNote"),
             Localizer.Get("App.Title"), MessageBoxButton.OK, MessageBoxImage.Information);
         Close();
     }
@@ -230,15 +236,15 @@ public partial class SettingsWindow : Window
         if (dlg.ShowDialog() != true) return;
 
         string? exportPassword = null;
-        var include = MessageBox.Show(this, "是否同时导出凭据（用独立密码加密）？\n选择「否」则只导出连接信息。",
+        var include = MessageBox.Show(this, Localizer.Get("Settings.ExportIncludePrompt"),
             Localizer.Get("Btn.Export"), MessageBoxButton.YesNoCancel, MessageBoxImage.Question);
         if (include == MessageBoxResult.Cancel) return;
         if (include == MessageBoxResult.Yes)
         {
-            var pwd = new InputDialog("导出密码", "请设置导出密码（至少 6 位）", "", secret: true) { Owner = this };
+            var pwd = new InputDialog(Localizer.Get("Settings.ExportPwdTitle"), Localizer.Get("Settings.ExportPwdPrompt"), "", secret: true) { Owner = this };
             if (pwd.ShowDialog() != true || pwd.Value.Length < 6)
             {
-                MessageBox.Show(this, "导出密码至少 6 位，已取消。", Localizer.Get("App.Title"));
+                MessageBox.Show(this, Localizer.Get("Settings.ExportPwdTooShort"), Localizer.Get("App.Title"));
                 return;
             }
             exportPassword = pwd.Value;
@@ -336,7 +342,7 @@ public partial class SettingsWindow : Window
 
     private void OnRollback(object sender, RoutedEventArgs e)
     {
-        if (MessageBox.Show(this, "确认回滚到最近一次同步前的快照？", Localizer.Get("Settings.Rollback"),
+        if (MessageBox.Show(this, Localizer.Get("Settings.RollbackConfirm"), Localizer.Get("Settings.Rollback"),
                 MessageBoxButton.OKCancel, MessageBoxImage.Question) != MessageBoxResult.OK) return;
 
         if (AppServices.Manifest.RestoreLatestBackup(out var message))
