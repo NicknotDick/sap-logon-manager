@@ -391,4 +391,5 @@
     <sys:String x:Key="SapGui.Unknown">Unknown</sys:String>
     <sys:String x:Key="SapGui.NotDetected">Not detected</sys:String>
     <sys:String x:Key="Batch.ReportHeader">Batch logon results ({0})</sys:String>
+    <sys:String x:Key="Toast.LoginBusy">Another logon is in progress. Please wait for it to finish.</sys:String>
 </ResourceDictionary>

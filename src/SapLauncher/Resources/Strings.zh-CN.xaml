@@ -390,4 +390,5 @@
     <sys:String x:Key="SapGui.Unknown">未知</sys:String>
     <sys:String x:Key="SapGui.NotDetected">未检测到</sys:String>
     <sys:String x:Key="Batch.ReportHeader">批量登录结果（{0}）</sys:String>
+    <sys:String x:Key="Toast.LoginBusy">已有登录正在进行，请稍候完成后再试</sys:String>
 </ResourceDictionary>

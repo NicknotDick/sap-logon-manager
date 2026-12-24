@@ -322,11 +322,13 @@ public sealed class LaunchService
         // 记录实际定位参数（脱敏：不记密码），便于事后核对 SAP 到底被指向了哪个端点
         Log.Info("L1 定位参数：" + string.Join(" ", args.Where(a => !a.StartsWith("-pw=", StringComparison.Ordinal))));
 
-        if (TryStart(_gui.SapShcutPath, args, out _))
+        if (TryStart(_gui.SapShcutPath, args, out _, out var procL1))
         {
+            Log.Info($"L1 已拉起 sapshcut PID={procL1?.Id}，exe={_gui.SapShcutPath}");
             var (ok, how) = await WaitForSessionAsync(beforeHandles, hadSessionForSid, system, null, 15000, ct);
             if (ok) return (true, "L1", how, "已登录 " + system.DisplayName + "（密码曾短暂出现在命令行）");
             Log.Info($"L1 命令行尝试未成功（{system.Name}）：{how}");
+            KillIfStuck(procL1);
         }
         else
         {
@@ -345,11 +347,12 @@ public sealed class LaunchService
         if (!string.IsNullOrWhiteSpace(credential.User)) args2.Add("-user=" + credential.User);
         args2.Add("-pw=" + credential.Password);
 
-        if (TryStart(_gui.SapShcutPath, args2, out _))
+        if (TryStart(_gui.SapShcutPath, args2, out _, out var procL2))
         {
             var (ok, how) = await WaitForSessionAsync(beforeHandles, hadSessionForSid, system, null, 15000, ct);
             if (ok) return (true, "L2", how, "已登录 " + system.DisplayName + "（通过连接串）");
             Log.Info($"L2 命令行尝试未成功（{system.Name}）：{how}");
+            KillIfStuck(procL2);
         }
 
         return (false, "-", "", "");
@@ -367,7 +370,7 @@ public sealed class LaunchService
         shcutArgs.Add("-language=" + lang);
         if (!string.IsNullOrWhiteSpace(credential?.User)) shcutArgs.Add("-user=" + credential.User);
 
-        if (TryStart(_gui.SapShcutPath, shcutArgs, out var errShcut))
+        if (TryStart(_gui.SapShcutPath, shcutArgs, out var errShcut, out var procL3))
         {
             var (okL3, howL3) = await WaitForSessionAsync(beforeHandles, hadSessionForSid, system, null, 15000, ct, guard);
             Log.Info($"L3（sapshcut 弹框）：{system.Name} / 登录成功={okL3} / 判定={howL3} / 弹框回填={guard?.FillCount ?? 0}");
@@ -388,6 +391,7 @@ public sealed class LaunchService
                     Message = "已打开 SAP 登录界面（已提到前台），请输入密码完成登录"
                 };
             }
+            KillIfStuck(procL3);
         }
         else
         {
@@ -490,7 +494,19 @@ public sealed class LaunchService
             try { await Task.Delay(400, ct).ConfigureAwait(false); }
             catch (OperationCanceledException) { return (false, "已取消"); }
         }
+        try
+        {
+            var sess = string.Join(" | ", NativeMethods.GetSessionWindows().Select(s => s.title));
+            var dlgs = string.Join(" | ", NativeMethods.GetVisibleDialogWindows().Select(d => d.title));
+            Log.Info($"等待超时现场（{system.Name}）：可见会话=[{sess}]；可见对话框=[{dlgs}]");
+        }
+        catch { }
         return (false, "超时未检出");
+    }
+
+    private static void KillIfStuck(Process? p)
+    {
+        try { if (p is not null && !p.HasExited) p.Kill(); } catch { }
     }
 
     private static bool TryStart(string exe, IEnumerable<string> args, out string error)
@@ -522,13 +538,16 @@ public sealed class LaunchService
                 return false;
             }
 
+            // 走 ShellExecute（等同资源管理器双击启动），避免后台/子进程上下文导致 SAP GUI 建窗异常
+            var argList = args.ToList();
+            var quoted = argList.Select(a => a.Contains(' ') || a.Contains('\t')
+                ? "\"" + a.Replace("\"", "\\\"") + "\""
+                : a);
             var psi = new ProcessStartInfo(exe)
             {
-                UseShellExecute = false,
-                CreateNoWindow = true,
-                WorkingDirectory = Path.GetDirectoryName(exe) ?? Environment.CurrentDirectory
+                UseShellExecute = true,
+                Arguments = string.Join(" ", quoted)
             };
-            foreach (var a in args) psi.ArgumentList.Add(a);
             process = Process.Start(psi);
             // 记录启动的 SAP exe 目录：弹框接管时视为可信（同事机器 GUI 装在非标准路径也能自动填充）
             var exeDir = Path.GetDirectoryName(exe);

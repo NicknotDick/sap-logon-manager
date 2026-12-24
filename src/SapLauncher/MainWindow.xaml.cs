@@ -1386,26 +1386,30 @@ public partial class MainWindow : Window
             s.DefaultUser = AppServices.Vault.IsUnlocked ? (AppServices.Vault.GetAny(s.Uuid)?.Display ?? "") : "";
     }
 
-    private readonly HashSet<string> _loggingInUuids = new();
+    private bool _loginInProgress;
 
     private async Task LoginAsync(SapSystem system, Credential? chosen = null, bool fromBatch = false, string? languageOverride = null)
     {
-        if (!fromBatch)
+        if (fromBatch)
         {
-            // 同一系统并发登录请求会互相挤掉 SAP 窗口创建（表现为「点了没反应」），直接忽略重复触发
-            if (!_loggingInUuids.Add(system.Uuid))
-            {
-                ShowToast(string.Format(Localizer.Get("Toast.LoggingIn"), system.DisplayName), false, 45);
-                return;
-            }
+            await LoginCoreAsync(system, chosen, true, languageOverride);
+            return;
         }
+
+        // 全局串行：同时只允许一个手工登录在跑，避免不同系统并发 sapshcut 把 SAP Logon 请求互相挤掉
+        if (_loginInProgress)
+        {
+            ShowToast(Localizer.Get("Toast.LoginBusy"), false, 4.0);
+            return;
+        }
+        _loginInProgress = true;
         try
         {
-            await LoginCoreAsync(system, chosen, fromBatch, languageOverride);
+            await LoginCoreAsync(system, chosen, false, languageOverride);
         }
         finally
         {
-            if (!fromBatch) _loggingInUuids.Remove(system.Uuid);
+            _loginInProgress = false;
         }
     }
 
