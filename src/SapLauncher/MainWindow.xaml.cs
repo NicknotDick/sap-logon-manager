@@ -958,6 +958,12 @@ public partial class MainWindow : Window
 
     private void OnListPressDown(object sender, MouseButtonEventArgs e)
     {
+        // 只有按在左侧系统标识（角标把手区）上才允许长按排序；其它位置不启动长按计时，保证双击直接登录
+        if (!IsRowDragHandleSource(e.OriginalSource as DependencyObject))
+        {
+            CancelPress();
+            return;
+        }
         if (!CanReorder) return;
         var item = ItemUnder(e.GetPosition(SystemList));
         if (item is null) return;
@@ -1006,11 +1012,23 @@ public partial class MainWindow : Window
         {
             _dragging = false;
             SystemList.ReleaseMouseCapture();
+            SystemList.Cursor = Cursors.Arrow;
             Cursor = Cursors.Arrow;
             AppServices.Manifest.Save();
             ShowToast(Localizer.Get("Toast.SortSavedCustom"));
         }
         CancelPress();
+    }
+
+    private static bool IsRowDragHandleSource(DependencyObject? d)
+    {
+        while (d is not null)
+        {
+            if (d is FrameworkElement fe && Equals(fe.Tag, "RowDragHandle")) return true;
+            if (d is ListBoxItem) break;
+            d = System.Windows.Media.VisualTreeHelper.GetParent(d);
+        }
+        return false;
     }
 
     private SapSystem? ItemUnder(Point pos)
@@ -1026,6 +1044,7 @@ public partial class MainWindow : Window
         EnsureCustomOrder();
         _dragging = true;
         SystemList.CaptureMouse();
+        SystemList.Cursor = Cursors.SizeAll;
         Cursor = Cursors.SizeAll;
         ShowToast(Localizer.Get("Toast.DragHint"));
     }
@@ -1483,10 +1502,16 @@ public partial class MainWindow : Window
 
     private async void OnListDoubleClick(object sender, MouseButtonEventArgs e)
     {
-        if (e.OriginalSource is DependencyObject src &&
-            ItemsControl.ContainerFromElement(SystemList, src) is ListBoxItem)
+        // 行内非复选框区域双击：直接按默认账号与语言设置进入系统
+        var src = e.OriginalSource as DependencyObject;
+        if (src is null || FindAncestor<CheckBox>(src) is not null) return;
+        var row = FindAncestor<ListBoxItem>(src);
+        var system = row?.DataContext as SapSystem ?? SystemList.SelectedItem as SapSystem;
+        if (system is not null)
         {
-            if (SystemList.SelectedItem is SapSystem system) await LoginAsync(system);
+            CancelPress();
+            SystemList.SelectedItem = system;
+            await LoginAsync(system);
         }
     }
 
