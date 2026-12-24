@@ -289,7 +289,7 @@ public class AppSettings
     public bool ReuseSession { get; set; } = true;
 
     /// <summary>界面布局模式：Full=完整模式（A），Compact=竖向精简模式（D）。</summary>
-    public string UiMode { get; set; } = "Compact";
+    public string UiMode { get; set; } = "Full";
     /// <summary>竖向精简模式下，窗口靠近屏幕左/右边缘时自动缩进为窄条（默认开启）。</summary>
     public bool EdgeDockEnabled { get; set; } = true;
     /// <summary>贴边缩进停靠侧：Right=右边缘，Left=左边缘。</summary>

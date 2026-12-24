@@ -125,8 +125,8 @@ public static class SelfTest
                 Directory.CreateDirectory(sandbox);
                 AppServices.Manifest.Load();
                 var data = AppServices.Manifest.Data;
-                if (data.Settings.UiMode != "Compact" || !data.Settings.EdgeDockEnabled || data.Settings.DockEdge != "Right")
-                    throw new InvalidOperationException("界面模式默认值不符（应为 Compact / 开启贴边 / 右边缘）");
+                if (data.Settings.UiMode != "Full" || !data.Settings.EdgeDockEnabled || data.Settings.DockEdge != "Right")
+                    throw new InvalidOperationException("界面模式默认值不符（应为 Full / 开启贴边 / 右边缘）");
 
                 var sys = new SapSystem { Uuid = "u-last", Name = "上次登录系统", Sid = "DQ1", Host = "1.2.3.4" };
                 data.Systems.Add(sys);
