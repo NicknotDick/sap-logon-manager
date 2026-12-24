@@ -29,6 +29,8 @@ public sealed class LogonDialogGuard
     private readonly string? _password;
     private readonly List<string> _trustedDirs;
     private readonly HashSet<long> _handled = new();
+    /// <summary>本次启动前已存在的旧弹框句柄（不接管，避免误填别的系统残留登录框）。</summary>
+    public HashSet<long> IgnoreHandles { get; } = new();
 
     public LogonDialogGuard(string? sid, string? client, string? user, string? password,
         IEnumerable<string?>? trustedDirs, string? displayName = null)
@@ -61,7 +63,7 @@ public sealed class LogonDialogGuard
 
         foreach (var (handle, title) in NativeMethods.GetVisibleDialogWindows())
         {
-            if (_handled.Contains(handle.ToInt64())) continue;
+            if (_handled.Contains(handle.ToInt64()) || IgnoreHandles.Contains(handle.ToInt64())) continue;
 
             // 两种标题格式都支持：
             //   ① 命令行 -system 启动："SAP GUI 快捷方式 - 登录 (PRD, 800, ZH, )"

@@ -125,7 +125,7 @@ public static class SelfTest
                 Directory.CreateDirectory(sandbox);
                 AppServices.Manifest.Load();
                 var data = AppServices.Manifest.Data;
-                if (data.Settings.UiMode != "Compact" || !data.Settings.EdgeDockEnabled || data.Settings.DockEdge != "Right")
+                if (!data.Settings.StartCompact || data.Settings.UiMode != "Compact" || !data.Settings.EdgeDockEnabled || data.Settings.DockEdge != "Right")
                     throw new InvalidOperationException("界面模式默认值不符（应为 Compact / 开启贴边 / 右边缘）");
 
                 var sys = new SapSystem { Uuid = "u-last", Name = "上次登录系统", Sid = "DQ1", Host = "1.2.3.4" };
@@ -146,6 +146,14 @@ public static class SelfTest
                 if (snap is null || snap.User != "DEMO" || snap.Language != "EN")
                     throw new InvalidOperationException("上次登录快照参数不符");
 
+                // 验证「启动时精简模式」勾选与当前会话 UiMode 解耦：切到 Full 不改勾选，勾选默认 true
+                data.Settings.StartCompact = true;
+                data.Settings.UiMode = "Full";
+                AppServices.Manifest.Save();
+                AppServices.Manifest.Load();
+                if (!AppServices.Settings.StartCompact || AppServices.Settings.UiMode != "Full")
+                    throw new InvalidOperationException("StartCompact 与当前 UiMode 未解耦");
+                data = AppServices.Manifest.Data;   // Load 会替换 Data 实例，同步局部引用
                 data.Settings.UiMode = "Compact";
                 data.Settings.EdgeDockEnabled = false;
                 data.Settings.DockEdge = "Left";
@@ -467,6 +475,26 @@ public static class SelfTest
                 credT, "800", "ZH", true);
             if (noCmd.Any(x => x.StartsWith("-command", StringComparison.Ordinal)))
                 throw new InvalidOperationException("未勾选直达却带了 -command");
+        });
+
+        // 6b. 静默优先与守护回退分流（勾选「允许命令行密码」时优先 -pw，失败再回退弹框填表）
+        Check("静默优先与守护回退分流", () =>
+        {
+            if (!LaunchService.ShouldTrySilentPw(true, true, true))
+                throw new InvalidOperationException("勾选允许命令行密码时应优先 -pw 静默登录");
+            if (LaunchService.ShouldTrySilentPw(true, false, true))
+                throw new InvalidOperationException("未勾选允许命令行密码时不应走 -pw");
+            if (LaunchService.ShouldTrySilentPw(false, true, true))
+                throw new InvalidOperationException("无密码时不应走 -pw");
+            if (LaunchService.ShouldTrySilentPw(true, true, false))
+                throw new InvalidOperationException("守护不可用时不应走 -pw 主路径");
+
+            var sysProbe = new SapSystem { Uuid = "u7", Name = "DEMO PRD", Sid = "PRD", Kind = ConnKind.LoadBalanced };
+            var credProbe = new Credential { User = "200002", Password = "TOP-SECRET" };
+            var args = LaunchService.BuildShortcutArgs(sysProbe, credProbe, "800", "ZH", true);
+            if (!args.Contains("-pw=TOP-SECRET"))
+                throw new InvalidOperationException("静默路径依赖的 -pw 参数被移除");
+            sb.AppendLine("      勾选→静默优先，失败回退守护填框；未勾选→纯弹框填表；-pw 参数保留");
         });
 
         // 7. 加密往返（隔离目录，不触碰真实凭据）
@@ -1525,6 +1553,57 @@ public static class SelfTest
         {
             _ = new Views.InputDialog("测试", "名称", "值");
             _ = new Views.GroupPickerDialog(new[] { "A", "B" }, "A");
+        });
+
+        Check("登录队列：连续点击按序执行且不并发", () =>
+        {
+            Task.Run(() =>
+            {
+                var q = new LoginQueue();
+                var order = new List<int>();
+                int active = 0, maxActive = 0;
+                var gate = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+                var first = q.EnqueueAsync(async _ =>
+                {
+                    Interlocked.Increment(ref active);
+                    maxActive = Math.Max(maxActive, active);
+                    order.Add(1);
+                    await gate.Task;
+                    Interlocked.Decrement(ref active);
+                });
+                var second = q.EnqueueAsync(async _ =>
+                {
+                    Interlocked.Increment(ref active);
+                    maxActive = Math.Max(maxActive, active);
+                    order.Add(2);
+                    await Task.Delay(20);
+                    Interlocked.Decrement(ref active);
+                });
+                var third = q.EnqueueAsync(_ => { order.Add(3); return Task.CompletedTask; });
+                if (q.PendingCount != 2 || !q.IsRunning) throw new InvalidOperationException("队列状态不正确");
+                gate.SetResult();
+                Task.WaitAll(first, second, third);
+                if (maxActive != 1) throw new InvalidOperationException("出现并发登录");
+                if (!order.SequenceEqual(new[] { 1, 2, 3 })) throw new InvalidOperationException("执行顺序不是 FIFO");
+                if (q.IsRunning || q.PendingCount != 0) throw new InvalidOperationException("队列未清空");
+            }).GetAwaiter().GetResult();
+        });
+
+        Check("登录队列：取消的排队项不会执行", () =>
+        {
+            Task.Run(() =>
+            {
+                var q = new LoginQueue();
+                var gate = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+                using var cts = new CancellationTokenSource();
+                int ran = 0;
+                var first = q.EnqueueAsync(_ => gate.Task);
+                var second = q.EnqueueAsync(_ => { ran++; return Task.CompletedTask; }, cts.Token);
+                cts.Cancel();
+                gate.SetResult();
+                Task.WaitAll(first, second);
+                if (ran != 0) throw new InvalidOperationException("已取消的排队项仍被执行");
+            }).GetAwaiter().GetResult();
         });
 
         sb.AppendLine();

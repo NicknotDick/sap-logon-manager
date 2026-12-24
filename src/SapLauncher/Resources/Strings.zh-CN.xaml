@@ -163,7 +163,7 @@
     <sys:String x:Key="Settings.ChangePassword">修改主密码</sys:String>
     <sys:String x:Key="Settings.ClearCreds">清除全部凭据</sys:String>
     <sys:String x:Key="Settings.AllowCmdPw">允许密码出现在命令行</sys:String>
-    <sys:String x:Key="Settings.AllowCmdPwHint">默认开启，登录更直接、不依赖弹框自动填表。注意：开启后密码会短暂出现在 sapshcut 的进程命令行里（本机进程列表可见）。安全要求高的环境可关闭，改走「.sap 定位 + 登录框自动填表」。</sys:String>
+    <sys:String x:Key="Settings.AllowCmdPwHint">默认开启：优先用 -pw 静默登录，SAP 不弹登录框；静默交接失败时自动回退「弹框 + 自动填表」。注意：开启后密码会短暂出现在 sapshcut 的进程命令行里（本机进程列表可见）。安全要求高的环境可关闭，全程走登录框自动填表。</sys:String>
     <sys:String x:Key="Settings.Launch">登录</sys:String>
     <sys:String x:Key="Settings.DefaultClient">默认客户端</sys:String>
     <sys:String x:Key="Settings.WorkDir">SAP 工作目录</sys:String>
@@ -390,5 +390,7 @@
     <sys:String x:Key="SapGui.Unknown">未知</sys:String>
     <sys:String x:Key="SapGui.NotDetected">未检测到</sys:String>
     <sys:String x:Key="Batch.ReportHeader">批量登录结果（{0}）</sys:String>
-    <sys:String x:Key="Toast.LoginBusy">已有登录正在进行，请稍候完成后再试</sys:String>
+    <sys:String x:Key="Toast.LoginQueued">已加入登录队列：{0}（前面还有 {1} 个）</sys:String>
+    <sys:String x:Key="Launch.MultiLogonNotice">SAP 弹出「多次登录许可证信息」确认框（同一账号在该客户端已有登录会话）。我已将它移到前台，请先在 SAP 中确认或取消后重试。</sys:String>
+    <sys:String x:Key="Settings.StartCompactHint">勾选后下次启动直接进入精简模式；切换当前窗口的完整/精简模式不会改变此勾选。</sys:String>
 </ResourceDictionary>

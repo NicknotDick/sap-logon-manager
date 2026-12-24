@@ -16,6 +16,7 @@ public static class AppServices
     public static VaultService Vault { get; } = new();
     public static ScriptService Scripts { get; private set; } = null!;
     public static LaunchService Launch { get; private set; } = null!;
+    public static LoginQueue LoginQueue { get; } = new();
     public static SapGuiInfo Gui { get; private set; } = null!;
 
     public static AppSettings Settings => Manifest.Data.Settings;
@@ -41,6 +42,9 @@ public partial class App : Application
     private SingleInstance? _single;
     public static bool StartMinimized { get; private set; }
 
+
+
+
     protected override void OnStartup(StartupEventArgs e)
     {
         base.OnStartup(e);
@@ -63,6 +67,8 @@ public partial class App : Application
         bool syncOnly = e.Args.Any(a => a.Equals("--sync", StringComparison.OrdinalIgnoreCase));
 
         AppServices.Manifest.Load();
+        // 启动布局由「启动时使用竖向精简模式」勾选决定，不受上次会话结束时的窗口模式影响
+        AppServices.Settings.UiMode = AppServices.Settings.StartCompact ? "Compact" : "Full";
         ThemeManager.Apply(AppServices.Settings.Theme);
         Localizer.Apply(AppServices.Settings.Language);
         AppServices.Initialize();

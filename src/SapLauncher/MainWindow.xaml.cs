@@ -791,7 +791,9 @@ public partial class MainWindow : Window
 
         RefreshDefaultUsers();
         await SyncAsync(false);
-        _ = ProbeAllAsync(true);
+
+_ = ProbeAllAsync(true);
+
     }
 
     private void OnClosing(object? sender, CancelEventArgs e)
@@ -1386,31 +1388,15 @@ public partial class MainWindow : Window
             s.DefaultUser = AppServices.Vault.IsUnlocked ? (AppServices.Vault.GetAny(s.Uuid)?.Display ?? "") : "";
     }
 
-    private bool _loginInProgress;
-
     private async Task LoginAsync(SapSystem system, Credential? chosen = null, bool fromBatch = false, string? languageOverride = null)
     {
-        if (fromBatch)
-        {
-            await LoginCoreAsync(system, chosen, true, languageOverride);
-            return;
-        }
+        // 所有登录统一进全局串行队列：不并发发起多个 sapshcut 互相抢 SAP Logon，
+        // 也不再拒绝连续点击——后续请求自动排队，逐个执行。
+        int pendingBefore = AppServices.LoginQueue.PendingCount;
+        if (AppServices.LoginQueue.IsRunning || pendingBefore > 0)
+            ShowToast(string.Format(Localizer.Get("Toast.LoginQueued"), system.DisplayName, pendingBefore), false, 4.0);
 
-        // 全局串行：同时只允许一个手工登录在跑，避免不同系统并发 sapshcut 把 SAP Logon 请求互相挤掉
-        if (_loginInProgress)
-        {
-            ShowToast(Localizer.Get("Toast.LoginBusy"), false, 4.0);
-            return;
-        }
-        _loginInProgress = true;
-        try
-        {
-            await LoginCoreAsync(system, chosen, false, languageOverride);
-        }
-        finally
-        {
-            _loginInProgress = false;
-        }
+        await AppServices.LoginQueue.EnqueueAsync(_ => LoginCoreAsync(system, chosen, fromBatch, languageOverride));
     }
 
     private async Task LoginCoreAsync(SapSystem system, Credential? chosen = null, bool fromBatch = false, string? languageOverride = null)
@@ -1450,7 +1436,7 @@ public partial class MainWindow : Window
             }
         }
 
-        ShowToast(string.Format(Localizer.Get("Toast.LoggingIn"), system.DisplayName), false, 45);   // 登录过程保持提示，直到出结果
+        ShowToast(string.Format(Localizer.Get("Toast.LoggingIn"), system.DisplayName), false, 12);   // 登录中保持提示，出结果立即覆盖
         // 语言优先用右键二级菜单所选；未指定时仍用账号保存的语言（空则 ZH）
         var loginLang = string.IsNullOrWhiteSpace(languageOverride) ? (cred?.Language ?? "ZH") : languageOverride;
         var result = await AppServices.Launch.LaunchAsync(system, cred, AppServices.Settings, client,
@@ -1566,13 +1552,20 @@ public partial class MainWindow : Window
     // ==================== 批量登录 ====================
 
     private void OnBatchClick(object sender, RoutedEventArgs e)
+        => OpenBatchFor(AppServices.Manifest.Data.Systems.Where(s => s.IsSelected).ToList());
+
+    /// <summary>右键菜单「批量登录」：对勾选集合（未勾选则当前行）打开批量登录窗口，精简/完整模式均可用。</summary>
+    private void OnCtxBatch(object sender, RoutedEventArgs e)
+        => OpenBatchFor(Targets());
+
+    private void OpenBatchFor(List<SapSystem> selected)
     {
-        var selected = AppServices.Manifest.Data.Systems.Where(s => s.IsSelected).ToList();
         if (selected.Count == 0)
         {
             ShowToast(Localizer.Get("Batch.None"));
             return;
         }
+        if (!EnsureUnlocked()) return;   // 批量登录依赖凭据库密码，先确保已解锁
 
         var prod = selected.Where(s => s.IsProduction).Select(s => s.DisplayName).ToList();
         if (prod.Count > 0 && AppServices.Settings.ConfirmProduction)
@@ -1621,6 +1614,7 @@ public partial class MainWindow : Window
         var suffix = count > 1 ? $"  （{count}）" : "";
 
         MenuLogin.Header = Localizer.Get("Ctx.Login") + suffix;
+        MenuBatch.Header = Localizer.Get("Btn.Batch") + suffix;
         MenuFav.Header = Localizer.Get("Ctx.Favorite") + suffix;
         MenuGroup.Header = Localizer.Get("Ctx.MoveGroup") + suffix;
         MenuClearNew.Header = Localizer.Get("Ctx.ClearNew") + suffix;
@@ -2023,6 +2017,7 @@ public partial class MainWindow : Window
     private void ShowToast(string message, bool warning = false, double seconds = 3.4)
     {
         ToastText.Text = message;
+        Toast.MaxWidth = Math.Max(200, SystemList.ActualWidth - 28);
         ToastText.Foreground = (Brush)FindResource(warning ? "Brush.Danger" : "Brush.Text");
         Toast.Visibility = Visibility.Visible;
         Toast.BeginAnimation(OpacityProperty, new DoubleAnimation(0, 1, TimeSpan.FromMilliseconds(140)));

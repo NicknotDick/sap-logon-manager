@@ -62,6 +62,21 @@ public partial class BatchWindow : Window
 
     private async Task<LaunchResult> LoginOneAsync(SapSystem system, CancellationToken ct)
     {
+        LaunchResult result = new()
+        {
+            Outcome = LaunchOutcome.Failed,
+            Level = "-",
+            Message = "登录已取消"
+        };
+        await AppServices.LoginQueue.EnqueueAsync(async token =>
+        {
+            result = await LoginOneCoreAsync(system, token);
+        }, ct);
+        return result;
+    }
+
+    private static async Task<LaunchResult> LoginOneCoreAsync(SapSystem system, CancellationToken ct)
+    {
         var cred = AppServices.Vault.IsUnlocked ? AppServices.Vault.GetAny(system.Uuid) : null;
         var client = cred?.Client is { Length: > 0 } c
             ? c

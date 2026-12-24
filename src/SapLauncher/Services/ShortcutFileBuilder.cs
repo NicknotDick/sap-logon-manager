@@ -29,6 +29,16 @@ public static class ShortcutFileBuilder
         var key = $"{system.Uuid}|{client}|{credential?.User}";
         var hash = Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(Encoding.UTF8.GetBytes(key)))[..16].ToLowerInvariant();
         var path = Path.Combine(AppPaths.Temp, $"login-{hash}.sap");
+
+        // 清理 30 分钟前遗留的旧临时 .sap（正常延迟 3 分钟删除；绝不删刚创建还没被 SAP 读取的文件）
+        try
+        {
+            foreach (var oldFile in Directory.GetFiles(AppPaths.Temp, "login-*.sap"))
+            {
+                try { if (File.GetLastWriteTime(oldFile) < DateTime.Now.AddMinutes(-30)) File.Delete(oldFile); } catch { }
+            }
+        }
+        catch { }
         var staging = path + "." + Guid.NewGuid().ToString("N") + ".tmp";
 
         File.WriteAllBytes(staging, NativeMethods.ToAnsi(content));

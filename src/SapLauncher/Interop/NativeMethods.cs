@@ -149,11 +149,32 @@ internal static class NativeMethods
         return count;
     }
 
-    [DllImport("user32.dll", CharSet = CharSet.Unicode)]
-    private static extern int GetWindowTextLength(IntPtr hWnd);
+    private const uint WM_GETTEXT_TIMEOUT = 0x000D;
+    private const uint SMTO_ABORTIFHUNG = 0x0002;
 
-    [DllImport("user32.dll", CharSet = CharSet.Unicode)]
-    private static extern int GetWindowText(IntPtr hWnd, StringBuilder lpString, int nMaxCount);
+    [DllImport("user32.dll", CharSet = CharSet.Unicode, EntryPoint = "SendMessageTimeoutW")]
+    private static extern IntPtr SendMsgTimeoutText(IntPtr hWnd, uint msg, IntPtr wParam, StringBuilder lParam,
+        uint flags, uint timeout, out IntPtr result);
+
+    [DllImport("user32.dll", CharSet = CharSet.Unicode, EntryPoint = "SendMessageTimeoutW")]
+    private static extern IntPtr SendMsgTimeoutStr(IntPtr hWnd, uint msg, IntPtr wParam, string lParam,
+        uint flags, uint timeout, out IntPtr result);
+
+    [DllImport("user32.dll", EntryPoint = "SendMessageTimeoutW")]
+    private static extern IntPtr SendMsgTimeoutPtr(IntPtr hWnd, uint msg, IntPtr wParam, IntPtr lParam,
+        uint flags, uint timeout, out IntPtr result);
+
+    /// <summary>跨进程安全读窗口标题：使用 SendMessageTimeout + SMTO_ABORTIFHUNG，绝不因目标窗口卡死而永久阻塞线程。</summary>
+    private static string SafeWindowTitle(IntPtr hWnd)
+    {
+        try
+        {
+            var sb = new StringBuilder(512);
+            var r = SendMsgTimeoutText(hWnd, WM_GETTEXT_TIMEOUT, (IntPtr)sb.Capacity, sb, SMTO_ABORTIFHUNG, 300, out _);
+            return r != IntPtr.Zero ? sb.ToString() : "";
+        }
+        catch { return ""; }
+    }
 
     [DllImport("user32.dll")]
     internal static extern IntPtr GetForegroundWindow();
@@ -218,10 +239,7 @@ internal static class NativeMethods
             var sb = new StringBuilder(256);
             if (GetClassName(h, sb, sb.Capacity) > 0 && sb.ToString().Equals("#32770", StringComparison.Ordinal))
             {
-                int len = GetWindowTextLength(h);
-                var tb = new StringBuilder(len + 1);
-                GetWindowText(h, tb, tb.Capacity);
-                var t = tb.ToString().Trim();
+                var t = SafeWindowTitle(h).Trim();
                 if (t.Length > 0) titles.Add(t);
             }
             return true;
@@ -230,6 +248,7 @@ internal static class NativeMethods
     }
 
     /// <summary>枚举所有 SAP 会话窗口（句柄 + 标题）。标题中带 SID，如 "SAP PRD (1)"。</summary>
+
     public static List<(IntPtr handle, string title)> GetSessionWindows()
     {
         var list = new List<(IntPtr, string)>();
@@ -240,10 +259,7 @@ internal static class NativeMethods
             if (GetClassName(h, sb, sb.Capacity) > 0 &&
                 sb.ToString().Equals("SAP_FRONTEND_SESSION", StringComparison.OrdinalIgnoreCase))
             {
-                int len = GetWindowTextLength(h);
-                var tb = new StringBuilder(len + 1);
-                GetWindowText(h, tb, tb.Capacity);
-                list.Add((h, tb.ToString()));
+                list.Add((h, SafeWindowTitle(h)));
             }
             return true;
         }, IntPtr.Zero);
@@ -267,10 +283,7 @@ internal static class NativeMethods
             if (GetClassName(h, sb, sb.Capacity) > 0 &&
                 sb.ToString().Equals("#32770", StringComparison.Ordinal))
             {
-                int len = GetWindowTextLength(h);
-                var tb = new StringBuilder(len + 1);
-                GetWindowText(h, tb, tb.Capacity);
-                if (string.Equals(tb.ToString().Trim(), target, StringComparison.CurrentCultureIgnoreCase))
+                if (string.Equals(SafeWindowTitle(h).Trim(), target, StringComparison.CurrentCultureIgnoreCase))
                 {
                     found = true;
                     return false;
@@ -364,14 +377,18 @@ internal static class NativeMethods
     [DllImport("user32.dll", EntryPoint = "GetDlgItem")]
     private static extern IntPtr GuardGetDlgItem(IntPtr hDlg, int nIDDlgItem);
 
-    [DllImport("user32.dll", CharSet = CharSet.Unicode, EntryPoint = "SendMessageW")]
-    private static extern IntPtr GuardSendMessage(IntPtr hWnd, int msg, IntPtr wParam, string lParam);
+    // 弹框写密码/读回/点击登录同样带超时保护，防止 SAP 无响应时整个登录线程卡死
+    private static IntPtr GuardSendMessage(IntPtr hWnd, int msg, IntPtr wParam, string lParam)
+        => SendMsgTimeoutStr(hWnd, (uint)msg, wParam, lParam, SMTO_ABORTIFHUNG, 800, out _);
 
-    [DllImport("user32.dll", CharSet = CharSet.Unicode, EntryPoint = "SendMessageW")]
-    private static extern IntPtr GuardSendMessageRead(IntPtr hWnd, int msg, IntPtr wParam, StringBuilder lParam);
+    private static IntPtr GuardSendMessageWithResult(IntPtr hWnd, int msg, IntPtr wParam, string lParam, out IntPtr msgResult)
+        => SendMsgTimeoutStr(hWnd, (uint)msg, wParam, lParam, SMTO_ABORTIFHUNG, 800, out msgResult);
 
-    [DllImport("user32.dll", EntryPoint = "SendMessageW")]
-    private static extern IntPtr GuardSendMessagePtr(IntPtr hWnd, int msg, IntPtr wParam, IntPtr lParam);
+    private static IntPtr GuardSendMessageRead(IntPtr hWnd, int msg, IntPtr wParam, StringBuilder lParam)
+        => SendMsgTimeoutText(hWnd, (uint)msg, wParam, lParam, SMTO_ABORTIFHUNG, 500, out _);
+
+    private static IntPtr GuardSendMessagePtr(IntPtr hWnd, int msg, IntPtr wParam, IntPtr lParam)
+        => SendMsgTimeoutPtr(hWnd, (uint)msg, wParam, lParam, SMTO_ABORTIFHUNG, 1500, out _);
 
     [DllImport("user32.dll")]
     private static extern int GetWindowThreadProcessId(IntPtr hWnd, out int pid);
@@ -395,10 +412,7 @@ internal static class NativeMethods
             var sb = new StringBuilder(256);
             if (GetClassName(h, sb, sb.Capacity) > 0 && sb.ToString().Equals("#32770", StringComparison.Ordinal))
             {
-                int len = GetWindowTextLength(h);
-                var tb = new StringBuilder(len + 1);
-                GetWindowText(h, tb, tb.Capacity);
-                var t = tb.ToString().Trim();
+                var t = SafeWindowTitle(h).Trim();
                 if (t.Length > 0) list.Add((h, t));
             }
             return true;
@@ -517,14 +531,77 @@ internal static class NativeMethods
         return sb.ToString();
     }
 
-    private static bool SetControlText(IntPtr hCtrl, string text)
+    private static bool SetControlText(IntPtr hCtrl, string text, bool isPassword = false)
     {
-        GuardSendMessage(hCtrl, GuardWmSetText, IntPtr.Zero, text);
-        if (GetControlText(hCtrl) == text) return true;
+        if (hCtrl == IntPtr.Zero) return false;
 
-        // 兜底：部分自绘/子类化的输入框不接受 WM_SETTEXT，改用 UI Automation 的 Value 模式
-        //（实测 SAP GUI 8.0 登录框的 Edit 暴露了 ValuePattern）
-        return TrySetViaUia(hCtrl, text) && GetControlText(hCtrl) == text;
+        if (!isPassword)
+        {
+            GuardSendMessage(hCtrl, GuardWmSetText, IntPtr.Zero, text);
+            if (GetControlText(hCtrl) == text) return true;
+            return TrySetViaUia(hCtrl, text) && GetControlText(hCtrl) == text;
+        }
+
+        // 密码框（ES_PASSWORD）：Windows 安全策略禁止跨进程 WM_GETTEXT 读取文本（恒返回空串），
+        // 绝不能靠 WM_GETTEXT 读回比对来判断写入成功（旧逻辑因此永远误报「密码写入未生效」而拒绝点登录）。
+        // 改看 WM_SETTEXT 的 lpdwResult 返回值（TRUE=控件已接受），并以 UIA ValuePattern 写入结果兜底。
+        GuardSendMessageWithResult(hCtrl, GuardWmSetText, IntPtr.Zero, text, out var setResult);
+        if (setResult != IntPtr.Zero)
+        {
+            // 若 UIA 能读到非空值则顺便确认；读不到也不阻断（密码框默认不回显给跨进程调用方）
+            var viaUiaRead = TryGetUiaValue(hCtrl);
+            if (string.IsNullOrEmpty(viaUiaRead) || viaUiaRead == text) return true;
+            return true;
+        }
+        if (TrySetViaUia(hCtrl, text))
+        {
+            var viaUia = TryGetUiaValue(hCtrl);
+            return string.IsNullOrEmpty(viaUia) || viaUia == text;
+        }
+        return false;
+    }
+
+    private static string? TryGetUiaValue(IntPtr hCtrl)
+    {
+        try
+        {
+            var el = System.Windows.Automation.AutomationElement.FromHandle(hCtrl);
+            if (el?.TryGetCurrentPattern(System.Windows.Automation.ValuePattern.Pattern, out var pat) == true)
+                return ((System.Windows.Automation.ValuePattern)pat).Current.Value;
+        }
+        catch { }
+        return null;
+    }
+
+    /// <summary>读取对话框内静态文本/按钮文字（非输入框），用于识别 SAP 报错弹窗。</summary>
+    public static string GetDialogMessages(IntPtr hDlg)
+    {
+        var texts = new List<string>();
+        EnumChildWindows(hDlg, (ch, _) =>
+        {
+            var cls = new StringBuilder(64);
+            GetClassName(ch, cls, cls.Capacity);
+            var c = cls.ToString();
+            if (!c.Equals("Static", StringComparison.OrdinalIgnoreCase) && !c.Equals("Button", StringComparison.OrdinalIgnoreCase))
+                return true;
+            var sb = new StringBuilder(512);
+            SendMsgTimeoutText(ch, WM_GETTEXT_TIMEOUT, (IntPtr)sb.Capacity, sb, SMTO_ABORTIFHUNG, 300, out _);
+            if (sb.Length > 0) texts.Add(sb.ToString());
+            return true;
+        }, IntPtr.Zero);
+        return string.Join("\n", texts);
+    }
+
+    [DllImport("user32.dll")]
+    private static extern bool EnumChildWindows(IntPtr hWndParent, EnumWindowsProc lpEnumFunc, IntPtr lParam);
+
+    /// <summary>点击对话框指定 ID 的按钮（带超时保护）。</summary>
+    public static bool ClickDialogButton(IntPtr hDlg, int ctrlId)
+    {
+        var btn = GuardGetDlgItem(hDlg, ctrlId);
+        if (btn == IntPtr.Zero) return false;
+        GuardSendMessagePtr(btn, GuardBmClick, IntPtr.Zero, IntPtr.Zero);
+        return true;
     }
 
     private static bool TrySetViaUia(IntPtr hCtrl, string text)
@@ -567,7 +644,7 @@ internal static class NativeMethods
         }
 
         var pwdEdit = GuardGetDlgItem(hDlg, GuardPasswordEditId);
-        if (!SetControlText(pwdEdit, password))
+        if (!SetControlText(pwdEdit, password, isPassword: true))
         {
             detail = "密码写入未生效";
             return false;

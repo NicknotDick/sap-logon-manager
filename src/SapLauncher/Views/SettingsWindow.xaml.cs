@@ -48,7 +48,7 @@ public partial class SettingsWindow : Window
         StartupCheck.IsChecked = StartupManager.IsEnabled;
         TrayCheck.IsChecked = s.MinimizeToTray;
         EdgeDockCheck.IsChecked = s.EdgeDockEnabled;
-        StartCompactCheck.IsChecked = s.UiMode == "Compact";
+        StartCompactCheck.IsChecked = s.StartCompact;
 
         var mode = Localizer.Get(AppPaths.IsPortable ? "Settings.ModePortable" : "Settings.ModeNormal");
         DataDirText.Text = Localizer.Get("Settings.DataDir") + ": " + AppPaths.Root + "\n" + mode;
@@ -169,12 +169,12 @@ public partial class SettingsWindow : Window
         s.MinimizeToTray = TrayCheck.IsChecked == true;
         s.GuiDir = GuiDirBox.Text.Trim();
         s.EdgeDockEnabled = EdgeDockCheck.IsChecked == true;
-        s.UiMode = StartCompactCheck.IsChecked == true ? "Compact" : "Full";
+        s.StartCompact = StartCompactCheck.IsChecked == true;   // 只影响下次启动，不切换当前窗口模式
 
         StartupManager.Set(StartupCheck.IsChecked == true);
 
         AppServices.Manifest.Save();
-        _owner.ApplyUiMode();
+        _owner.ApplyUiMode(reposition: false);
 
         // 路径可能变化：立即重新定位，主窗口状态栏随之更新
         AppServices.RefreshGui();

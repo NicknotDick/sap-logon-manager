@@ -290,6 +290,9 @@ public class AppSettings
 
     /// <summary>界面布局模式：Full=完整模式（A），Compact=竖向精简模式（D）。</summary>
     public string UiMode { get; set; } = "Compact";
+
+    /// <summary>下次启动是否直接进入竖向精简模式（与当前会话窗口模式 UiMode 解耦）。</summary>
+    public bool StartCompact { get; set; } = true;
     /// <summary>竖向精简模式下，窗口靠近屏幕左/右边缘时自动缩进为窄条（默认开启）。</summary>
     public bool EdgeDockEnabled { get; set; } = true;
     /// <summary>贴边缩进停靠侧：Right=右边缘，Left=左边缘。</summary>

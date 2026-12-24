@@ -163,7 +163,7 @@
     <sys:String x:Key="Settings.ChangePassword">Change master password</sys:String>
     <sys:String x:Key="Settings.ClearCreds">Clear all credentials</sys:String>
     <sys:String x:Key="Settings.AllowCmdPw">Allow password on the command line</sys:String>
-    <sys:String x:Key="Settings.AllowCmdPwHint">On by default for a more direct logon without relying on dialog auto-fill. Note: when on, the password briefly appears in the sapshcut process command line (visible to local process listing). Turn off in high-security environments to use "locate via .sap + auto-fill the logon box" instead.</sys:String>
+    <sys:String x:Key="Settings.AllowCmdPwHint">On by default: tries silent -pw logon first so SAP shows no logon box, and falls back to "logon box + auto-fill" if the silent handoff fails. Note: when on, the password briefly appears in the sapshcut process command line (visible to local process listing). Turn off in high-security environments to always use dialog auto-fill.</sys:String>
     <sys:String x:Key="Settings.Launch">Logon</sys:String>
     <sys:String x:Key="Settings.DefaultClient">Default client</sys:String>
     <sys:String x:Key="Settings.WorkDir">SAP working directory</sys:String>
@@ -391,5 +391,7 @@
     <sys:String x:Key="SapGui.Unknown">Unknown</sys:String>
     <sys:String x:Key="SapGui.NotDetected">Not detected</sys:String>
     <sys:String x:Key="Batch.ReportHeader">Batch logon results ({0})</sys:String>
-    <sys:String x:Key="Toast.LoginBusy">Another logon is in progress. Please wait for it to finish.</sys:String>
+    <sys:String x:Key="Toast.LoginQueued">Queued logon: {0} ({1} ahead)</sys:String>
+    <sys:String x:Key="Launch.MultiLogonNotice">SAP displayed a multiple-logon license confirmation dialog (this account is already logged on to this client). I brought it to the front; please confirm or cancel it in SAP, then try again.</sys:String>
+    <sys:String x:Key="Settings.StartCompactHint">When checked, the next launch opens directly in compact mode. Switching the current window mode does not change this option.</sys:String>
 </ResourceDictionary>

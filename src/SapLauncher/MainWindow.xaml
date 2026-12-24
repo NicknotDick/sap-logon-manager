@@ -436,6 +436,7 @@
                             <ListBox.ContextMenu>
                                 <ContextMenu Opened="OnContextMenuOpened">
                                     <MenuItem x:Name="MenuLogin" Header="{DynamicResource Ctx.Login}" InputGestureText="Enter" Click="OnCtxLogin" />
+                                    <MenuItem x:Name="MenuBatch" Header="{DynamicResource Btn.Batch}" Click="OnCtxBatch" />
                                     <MenuItem x:Name="MenuCred" Header="{DynamicResource Ctx.Credential}" Click="OnCtxCredential" />
                                     <MenuItem x:Name="MenuEdit" Header="{DynamicResource Ctx.Edit}" Click="OnCtxEdit" />
                                     <Separator />
@@ -650,6 +651,13 @@
                             <Button Content="{DynamicResource Btn.Sync}" Style="{StaticResource Btn.Primary}"
                                     HorizontalAlignment="Center" Click="OnSyncClick" />
                         </StackPanel>
+                        <!-- 轻提示：放在列表卡片边框内部右下角（精简与完整模式都不越界到框外） -->
+                        <Border x:Name="Toast" HorizontalAlignment="Right" VerticalAlignment="Bottom"
+                                Background="{DynamicResource Brush.SurfaceAlt}" BorderBrush="{DynamicResource Brush.Border}"
+                                BorderThickness="1" CornerRadius="8" Padding="14,8" Margin="0,0,12,12" Visibility="Collapsed"
+                                Opacity="0" MaxWidth="560">
+                            <TextBlock x:Name="ToastText" FontSize="12" TextWrapping="Wrap" />
+                        </Border>
                     </Grid>
                 </Border>
 
@@ -683,12 +691,5 @@
             </StackPanel>
         </Grid>
 
-        <!-- 轻提示 -->
-        <Border x:Name="Toast" Grid.Row="4" HorizontalAlignment="Right" VerticalAlignment="Bottom"
-                Background="{DynamicResource Brush.SurfaceAlt}" BorderBrush="{DynamicResource Brush.Border}"
-                BorderThickness="1" CornerRadius="8" Padding="16,10" Margin="0,0,22,44" Visibility="Collapsed"
-                Opacity="0" MaxWidth="560">
-            <TextBlock x:Name="ToastText" FontSize="12.5" TextWrapping="Wrap" />
-        </Border>
     </Grid>
 </Window>
