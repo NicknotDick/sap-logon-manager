@@ -291,6 +291,14 @@ public partial class App : Application
                 if (command.Equals("search", StringComparison.OrdinalIgnoreCase)) main.ShowQuickSearch();
                 else main.RestoreFromTray();
             }
+            else if (!command.Equals("search", StringComparison.OrdinalIgnoreCase))
+            {
+                // 兜底：若极端情况下主窗口已关闭而进程仍在，收到外部唤出指令时重建主窗口
+                var recreated = new MainWindow();
+                MainWindow = recreated;
+                recreated.Show();
+                recreated.RestoreFromTray();
+            }
         });
     }
 

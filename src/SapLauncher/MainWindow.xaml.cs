@@ -808,6 +808,15 @@ public partial class MainWindow : Window
                 _tray?.ShowBalloon(Localizer.Get("App.Title"), string.Format(Localizer.Get("Tray.MinimizedHint"), AppServices.Settings.Hotkey));
                 return;
             }
+            if (!_forceClose)
+            {
+                // 未开启「最小化到托盘」时，点关闭必须真正退出进程：
+                // App.xaml 使用 OnExplicitShutdown，只 Close 不 Shutdown 会留下无窗口、无托盘的幽灵进程，
+                // 导致后续双击被单实例拦截却无法唤出。
+                e.Cancel = true;
+                ExitApp();
+                return;
+            }
             Cleanup();
         }
         finally
