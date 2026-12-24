@@ -326,6 +326,11 @@ public sealed class LaunchService
         {
             var (ok, how) = await WaitForSessionAsync(beforeHandles, hadSessionForSid, system, null, 15000, ct);
             if (ok) return (true, "L1", how, "已登录 " + system.DisplayName + "（密码曾短暂出现在命令行）");
+            Log.Info($"L1 命令行尝试未成功（{system.Name}）：{how}");
+        }
+        else
+        {
+            Log.Warn($"sapshcut L1 启动失败：{_gui.SapShcutPath}");
         }
 
         var conn = ShortcutFileBuilder.BuildConnectionString(system,
@@ -344,6 +349,7 @@ public sealed class LaunchService
         {
             var (ok, how) = await WaitForSessionAsync(beforeHandles, hadSessionForSid, system, null, 15000, ct);
             if (ok) return (true, "L2", how, "已登录 " + system.DisplayName + "（通过连接串）");
+            Log.Info($"L2 命令行尝试未成功（{system.Name}）：{how}");
         }
 
         return (false, "-", "", "");
@@ -354,26 +360,39 @@ public sealed class LaunchService
         string clientText, string lang, HashSet<IntPtr> beforeHandles, bool hadSessionForSid,
         LogonDialogGuard? guard, bool sidUnique, CancellationToken ct)
     {
-        var shortcutArg = BuildShortcutArg(system, clientText, credential?.User, lang, sidUnique);
-        if (TryStart(_gui.SapLogonPath, new[] { "/SHORTCUT=" + shortcutArg }, out var err3))
+        // saplogon /SHORTCUT 在已有 SAP Logon 运行时经常吞掉请求、不弹任何窗口（实测），
+        // 改用 sapshcut（不带 -pw）拉起快捷方式登录框，交给 LogonDialogGuard 自动回填密码。
+        var shcutArgs = BuildLocatorArgs(system, credential?.LogonGroup, sidUnique);
+        shcutArgs.Add("-client=" + clientText);
+        shcutArgs.Add("-language=" + lang);
+        if (!string.IsNullOrWhiteSpace(credential?.User)) shcutArgs.Add("-user=" + credential.User);
+
+        if (TryStart(_gui.SapShcutPath, shcutArgs, out var errShcut))
         {
-            var (opened, howL3) = await WaitForSessionAsync(beforeHandles, hadSessionForSid, system, null, 15000, ct, guard);
-            Log.Info($"L3：{system.Name}，窗口出现={opened} / 判定={howL3} / 弹框回填={guard?.FillCount ?? 0}");
+            var (okL3, howL3) = await WaitForSessionAsync(beforeHandles, hadSessionForSid, system, null, 15000, ct, guard);
+            Log.Info($"L3（sapshcut 弹框）：{system.Name} / 登录成功={okL3} / 判定={howL3} / 弹框回填={guard?.FillCount ?? 0}");
 
-            // 弹框守护接管后登录成功：这是真正的自动登录，不该再报「需要手工输入」
-            if (opened && guard is { FillCount: > 0 })
-                return Ok("L3+", "已登录 " + system.DisplayName + "（自动填充登录框，未走命令行密码）");
+            if (okL3)
+                return Ok(guard is { FillCount: > 0 } ? "L3+" : "L3",
+                    string.Format(Localizer.Get("Launch.LoggedIn"), system.DisplayName));
 
-            return new LaunchResult
+            var dlgVisible = LogonDialogGuard.AnyLogonDialogVisible() ||
+                             NativeMethods.IsSapLogonDialogVisible(system.Name);
+            if (dlgVisible)
             {
-                Outcome = LaunchOutcome.NeedsManualLogin,
-                Level = "L3",
-                Message = opened
-                    ? "已打开登录界面，请输入密码完成登录（可在 SAP 登录框勾选保存密码，之后即可全自动）"
-                    : "已向 SAP Logon 发送登录请求，请手动完成登录"
-            };
+                NativeMethods.BringLogonDialogToFront(system.Name);
+                return new LaunchResult
+                {
+                    Outcome = LaunchOutcome.NeedsManualLogin,
+                    Level = "L3",
+                    Message = "已打开 SAP 登录界面（已提到前台），请输入密码完成登录"
+                };
+            }
         }
-        Log.Warn("saplogon /SHORTCUT 启动失败：" + err3);
+        else
+        {
+            Log.Warn("sapshcut 弹框启动失败：" + errShcut);
+        }
 
         if (TryStart(_gui.SapLogonPath, Array.Empty<string>(), out var err4))
         {
@@ -423,11 +442,18 @@ public sealed class LaunchService
                 foreach (var (handle, title) in sessions)
                 {
                     if (!beforeHandles.Contains(handle))
+                    {
+                        NativeMethods.BringWindowToFront(handle);
                         return (true, "新开会话窗口：" + title);
+                    }
 
                     if (!TitleMatchesSid(title, system.Sid)) continue;
 
-                    if (!hadSessionForSid) return (true, "该 SID 会话已建立");
+                    if (!hadSessionForSid)
+                    {
+                        NativeMethods.BringWindowToFront(handle);
+                        return (true, "该 SID 会话已建立");
+                    }
                     if (foreground == handle) return (true, "复用并激活已有会话");
                 }
 
@@ -435,7 +461,11 @@ public sealed class LaunchService
                 // （等 2 秒后再采信，避免启动器瞬时崩溃被误判为成功）
                 if (sw.ElapsedMilliseconds >= 2000 && launcher is { HasExited: true } &&
                     sessions.Any(w => TitleMatchesSid(w.title, system.Sid)))
+                {
+                    var matched = sessions.First(w => TitleMatchesSid(w.title, system.Sid));
+                    NativeMethods.BringWindowToFront(matched.handle);
                     return (true, "启动器已交接");
+                }
 
                 // 弹框守护：能接管就先接管，随后给一段宽限期，避免"刚填完密码"被当成失败
                 if (guard is not null && guard.TryHandleOnce())
@@ -450,7 +480,10 @@ public sealed class LaunchService
                 var dialogVisible = NativeMethods.IsSapLogonDialogVisible(system.Name) ||
                                     LogonDialogGuard.AnyLogonDialogVisible();
                 if (dialogVisible && sw.ElapsedMilliseconds >= graceUntilMs)
+                {
+                    NativeMethods.BringLogonDialogToFront(system.Name);
                     return (false, "SAP 弹出登录框");
+                }
             }
             catch { }
 

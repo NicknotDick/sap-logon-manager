@@ -254,7 +254,7 @@ public class AppSettings
     public bool UseWindowsHello { get; set; }
     /// <summary>闲置自动锁定（分钟），0 表示不锁定。默认 0：登录器常驻可用，无需反复解锁。</summary>
     public int IdleLockMinutes { get; set; } = 0;
-    public bool StartWithWindows { get; set; }
+    public bool StartWithWindows { get; set; } = true;
     public bool MinimizeToTray { get; set; } = true;
     public bool ConfirmProduction { get; set; } = true;
     public bool SkipUnreachableInBatch { get; set; } = true;

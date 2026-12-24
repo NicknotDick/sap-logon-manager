@@ -1367,7 +1367,30 @@ public partial class MainWindow : Window
             s.DefaultUser = AppServices.Vault.IsUnlocked ? (AppServices.Vault.GetAny(s.Uuid)?.Display ?? "") : "";
     }
 
+    private readonly HashSet<string> _loggingInUuids = new();
+
     private async Task LoginAsync(SapSystem system, Credential? chosen = null, bool fromBatch = false, string? languageOverride = null)
+    {
+        if (!fromBatch)
+        {
+            // 同一系统并发登录请求会互相挤掉 SAP 窗口创建（表现为「点了没反应」），直接忽略重复触发
+            if (!_loggingInUuids.Add(system.Uuid))
+            {
+                ShowToast(string.Format(Localizer.Get("Toast.LoggingIn"), system.DisplayName), false, 45);
+                return;
+            }
+        }
+        try
+        {
+            await LoginCoreAsync(system, chosen, fromBatch, languageOverride);
+        }
+        finally
+        {
+            if (!fromBatch) _loggingInUuids.Remove(system.Uuid);
+        }
+    }
+
+    private async Task LoginCoreAsync(SapSystem system, Credential? chosen = null, bool fromBatch = false, string? languageOverride = null)
     {
         if (!fromBatch && system.IsProduction && AppServices.Settings.ConfirmProduction)
         {
@@ -1404,7 +1427,7 @@ public partial class MainWindow : Window
             }
         }
 
-        ShowToast(string.Format(Localizer.Get("Toast.LoggingIn"), system.DisplayName));
+        ShowToast(string.Format(Localizer.Get("Toast.LoggingIn"), system.DisplayName), false, 45);   // 登录过程保持提示，直到出结果
         // 语言优先用右键二级菜单所选；未指定时仍用账号保存的语言（空则 ZH）
         var loginLang = string.IsNullOrWhiteSpace(languageOverride) ? (cred?.Language ?? "ZH") : languageOverride;
         var result = await AppServices.Launch.LaunchAsync(system, cred, AppServices.Settings, client,
@@ -1968,7 +1991,7 @@ public partial class MainWindow : Window
         }
     }
 
-    private void ShowToast(string message, bool warning = false)
+    private void ShowToast(string message, bool warning = false, double seconds = 3.4)
     {
         ToastText.Text = message;
         ToastText.Foreground = (Brush)FindResource(warning ? "Brush.Danger" : "Brush.Text");
@@ -1976,7 +1999,7 @@ public partial class MainWindow : Window
         Toast.BeginAnimation(OpacityProperty, new DoubleAnimation(0, 1, TimeSpan.FromMilliseconds(140)));
 
         _toastTimer?.Stop();
-        _toastTimer = new DispatcherTimer { Interval = TimeSpan.FromSeconds(3.4) };
+        _toastTimer = new DispatcherTimer { Interval = TimeSpan.FromSeconds(seconds) };
         _toastTimer.Tick += (_, _) =>
         {
             _toastTimer.Stop();

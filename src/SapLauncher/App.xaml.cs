@@ -188,6 +188,10 @@ public partial class App : Application
             return;
         }
 
+        // 配置开启开机自启但注册表尚未写入时自动补齐（默认开启开机自启在首次运行时生效）
+        try { if (AppServices.Settings.StartWithWindows && !StartupManager.IsEnabled) StartupManager.Set(true); }
+        catch { }
+
         var main = new MainWindow();
         MainWindow = main;
         if (StartMinimized) main.StartHidden();

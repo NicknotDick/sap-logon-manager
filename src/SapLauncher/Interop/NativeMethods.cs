@@ -158,6 +158,56 @@ internal static class NativeMethods
     [DllImport("user32.dll")]
     internal static extern IntPtr GetForegroundWindow();
 
+    [DllImport("user32.dll")] private static extern bool SetForegroundWindow(IntPtr hWnd);
+    [DllImport("user32.dll")] private static extern bool BringWindowToTop(IntPtr hWnd);
+    [DllImport("user32.dll")] private static extern bool ShowWindow(IntPtr hWnd, int nCmdShow);
+    [DllImport("user32.dll")] private static extern bool SetActiveWindow(IntPtr hWnd);
+    [DllImport("user32.dll")] private static extern bool AttachThreadInput(uint idAttach, uint idAttachTo, bool fAttach);
+    [DllImport("kernel32.dll")] private static extern uint GetCurrentThreadId();
+    [DllImport("user32.dll")] private static extern bool IsIconic(IntPtr hWnd);
+    [DllImport("user32.dll")] private static extern bool IsWindow(IntPtr hWnd);
+
+    /// <summary>把指定窗口还原并强制提到最前台（绕过后台进程 SetForegroundWindow 被系统拦截的限制）。</summary>
+    public static void BringWindowToFront(IntPtr hWnd)
+    {
+        try
+        {
+            if (hWnd == IntPtr.Zero || !IsWindow(hWnd)) return;
+            uint targetTid = (uint)GetWindowThreadProcessId(hWnd, out _);
+            var curTid = GetCurrentThreadId();
+            uint fgTid = (uint)GetWindowThreadProcessId(GetForegroundWindow(), out _);
+            bool attFg = fgTid != 0 && fgTid != curTid && AttachThreadInput(curTid, fgTid, true);
+            bool attTarget = targetTid != 0 && targetTid != curTid && AttachThreadInput(curTid, targetTid, true);
+            try
+            {
+                ShowWindow(hWnd, IsIconic(hWnd) ? 9 : 5);   // SW_RESTORE : SW_SHOW
+                BringWindowToTop(hWnd);
+                SetForegroundWindow(hWnd);
+                SetActiveWindow(hWnd);
+            }
+            finally
+            {
+                if (attTarget) AttachThreadInput(curTid, targetTid, false);
+                if (attFg) AttachThreadInput(curTid, fgTid, false);
+            }
+        }
+        catch { }
+    }
+
+    /// <summary>把当前可见的 SAP 登录框提到最前台，避免弹框藏在其它窗口后面被误认为无响应。</summary>
+    public static void BringLogonDialogToFront(string? systemName = null)
+    {
+        foreach (var (h, t) in GetVisibleDialogWindows())
+        {
+            if (t.StartsWith("SAP GUI", StringComparison.OrdinalIgnoreCase) ||
+                (systemName != null && t.Equals(systemName.Trim(), StringComparison.CurrentCultureIgnoreCase)))
+            {
+                BringWindowToFront(h);
+                return;
+            }
+        }
+    }
+
     /// <summary>当前可见的对话框标题（类 #32770）。用于诊断 SAP 到底弹了什么。</summary>
     public static List<string> GetVisibleDialogTitles()
     {
