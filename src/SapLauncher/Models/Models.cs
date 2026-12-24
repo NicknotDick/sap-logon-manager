@@ -274,7 +274,7 @@ public class AppSettings
 
     public int BatchIntervalSeconds { get; set; } = 3;
     public string Hotkey { get; set; } = "Ctrl+Alt+S";
-    public string SortMode { get; set; } = "Favorite";
+    public string SortMode { get; set; } = "Recent";
     public string DefaultClient { get; set; } = "100";
 
     /// <summary>
