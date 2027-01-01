@@ -163,7 +163,7 @@
     <sys:String x:Key="Settings.ChangePassword">Change master password</sys:String>
     <sys:String x:Key="Settings.ClearCreds">Clear all credentials</sys:String>
     <sys:String x:Key="Settings.AllowCmdPw">Allow password on the command line</sys:String>
-    <sys:String x:Key="Settings.AllowCmdPwHint">On by default: tries silent -pw logon first so SAP shows no logon box, and falls back to "logon box + auto-fill" if the silent handoff fails. Note: when on, the password briefly appears in the sapshcut process command line (visible to local process listing). Turn off in high-security environments to always use dialog auto-fill.</sys:String>
+    <sys:String x:Key="Settings.AllowCmdPwHint">On by default: uses silent -pw logon only, so SAP shows no logon box; no automatic fallback if it fails. Turn off to use "logon box + auto-fill" instead (password never on the command line). Note: when on, the password briefly appears in the sapshcut process command line (visible to local process listing).</sys:String>
     <sys:String x:Key="Settings.Launch">Logon</sys:String>
     <sys:String x:Key="Settings.DefaultClient">Default client</sys:String>
     <sys:String x:Key="Settings.WorkDir">SAP working directory</sys:String>
@@ -366,6 +366,7 @@
     <sys:String x:Key="Vault.NewSuffix"> (new)</sys:String>
     <sys:String x:Key="Launch.LoggedIn">Logged on to {0}</sys:String>
     <sys:String x:Key="Launch.FillRejected">The password for {0} was filled into the SAP logon dialog, but SAP did not accept it. Right-click the connection → Edit credential to update the password, or contact your administrator.</sys:String>
+    <sys:String x:Key="Launch.SilentPwFailed">Silent -pw logon did not succeed ({0}). Per current settings it will not fall back to dialog auto-fill; clear "Allow password on the command line" in Settings to use that method.</sys:String>
     <sys:String x:Key="Script.Done">Completed</sys:String>
     <sys:String x:Key="Script.Failed">Failed</sys:String>
     <sys:String x:Key="Script.FileMissing">Script file not found</sys:String>

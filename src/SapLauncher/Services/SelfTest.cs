@@ -477,24 +477,24 @@ public static class SelfTest
                 throw new InvalidOperationException("未勾选直达却带了 -command");
         });
 
-        // 6b. 静默优先与守护回退分流（勾选「允许命令行密码」时优先 -pw，失败再回退弹框填表）
-        Check("静默优先与守护回退分流", () =>
+        // 6b. 静默 / 弹框填表严格二选一（勾选「允许命令行密码」只走 -pw，取消才走填框）
+        Check("静默与填框登录方式严格分流", () =>
         {
-            if (!LaunchService.ShouldTrySilentPw(true, true, true))
-                throw new InvalidOperationException("勾选允许命令行密码时应优先 -pw 静默登录");
-            if (LaunchService.ShouldTrySilentPw(true, false, true))
+            if (!LaunchService.ShouldTrySilentPw(true, true))
+                throw new InvalidOperationException("勾选允许命令行密码时应走 -pw 静默登录");
+            if (LaunchService.ShouldTrySilentPw(true, false))
                 throw new InvalidOperationException("未勾选允许命令行密码时不应走 -pw");
-            if (LaunchService.ShouldTrySilentPw(false, true, true))
+            if (LaunchService.ShouldTrySilentPw(false, true))
                 throw new InvalidOperationException("无密码时不应走 -pw");
-            if (LaunchService.ShouldTrySilentPw(true, true, false))
-                throw new InvalidOperationException("守护不可用时不应走 -pw 主路径");
 
             var sysProbe = new SapSystem { Uuid = "u7", Name = "DEMO PRD", Sid = "PRD", Kind = ConnKind.LoadBalanced };
             var credProbe = new Credential { User = "200002", Password = "TOP-SECRET" };
             var args = LaunchService.BuildShortcutArgs(sysProbe, credProbe, "800", "ZH", true);
             if (!args.Contains("-pw=TOP-SECRET"))
                 throw new InvalidOperationException("静默路径依赖的 -pw 参数被移除");
-            sb.AppendLine("      勾选→静默优先，失败回退守护填框；未勾选→纯弹框填表；-pw 参数保留");
+            if (!Localizer.Get("Launch.SilentPwFailed").Contains("{0}"))
+                throw new InvalidOperationException("静默失败提示缺少详情占位符");
+            sb.AppendLine("      勾选→仅 -pw 静默（失败不回退）；未勾选→仅弹框自动填密码；-pw 参数保留");
         });
 
         // 7. 加密往返（隔离目录，不触碰真实凭据）

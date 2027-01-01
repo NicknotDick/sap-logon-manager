@@ -163,7 +163,7 @@
     <sys:String x:Key="Settings.ChangePassword">修改主密码</sys:String>
     <sys:String x:Key="Settings.ClearCreds">清除全部凭据</sys:String>
     <sys:String x:Key="Settings.AllowCmdPw">允许密码出现在命令行</sys:String>
-    <sys:String x:Key="Settings.AllowCmdPwHint">默认开启：优先用 -pw 静默登录，SAP 不弹登录框；静默交接失败时自动回退「弹框 + 自动填表」。注意：开启后密码会短暂出现在 sapshcut 的进程命令行里（本机进程列表可见）。安全要求高的环境可关闭，全程走登录框自动填表。</sys:String>
+    <sys:String x:Key="Settings.AllowCmdPwHint">默认开启：只用 -pw 静默登录，SAP 不弹登录框，失败也不自动改走填框。取消勾选后：改用「弹登录框 + 自动填密码」。注意：开启后密码会短暂出现在 sapshcut 的进程命令行里（本机进程列表可见）；安全要求高的环境可关闭。</sys:String>
     <sys:String x:Key="Settings.Launch">登录</sys:String>
     <sys:String x:Key="Settings.DefaultClient">默认客户端</sys:String>
     <sys:String x:Key="Settings.WorkDir">SAP 工作目录</sys:String>
@@ -365,6 +365,7 @@
     <sys:String x:Key="Vault.NewSuffix">（新）</sys:String>
     <sys:String x:Key="Launch.LoggedIn">已登录 {0}</sys:String>
     <sys:String x:Key="Launch.FillRejected">已自动向登录框填入 {0} 的密码，但 SAP 未接受。请右键连接 → 编辑凭据 更新密码，或联系管理员确认账号状态。</sys:String>
+    <sys:String x:Key="Launch.SilentPwFailed">-pw 静默登录未成功（{0}）。按当前设置不自动改用弹框填表；如需该方式，请在设置中取消勾选「允许密码出现在命令行」后重试。</sys:String>
     <sys:String x:Key="Script.Done">执行完成</sys:String>
     <sys:String x:Key="Script.Failed">执行失败</sys:String>
     <sys:String x:Key="Script.FileMissing">脚本文件不存在</sys:String>

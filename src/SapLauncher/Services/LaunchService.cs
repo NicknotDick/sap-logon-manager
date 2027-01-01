@@ -105,15 +105,12 @@ public sealed class LaunchService
             var hasPassword = credential is not null && !string.IsNullOrEmpty(credential.Password);
             Log.Info($"登录凭据：user={credential?.User}，有密码={hasPassword}，记住={credential?.Remember}，客户端={clientText}，方式={method}");
 
-            // 主路径按「允许命令行密码」开关分流：
-            //  勾选（默认）→ 优先 -pw 静默登录（v1.6.5 行为，SAP 不弹登录框）；
-            //               仅当静默交接失败（sapshcut 退出码 5 / 未检出会话）时，
-            //               才回退到「不带 -pw 弹框 + 守护自动填框」，保证连续登录稳定。
-            //  未勾选      → 直接走守护填框，密码不进命令行。
-            // 单次登录内最多两个 sapshcut 请求（先静默、后回退），绝不叠加 L1/L2/L3 多请求。
-            if (hasPassword && guard is not null)
+            // 主路径由「允许命令行密码」严格二选一，一次点击只发一个 sapshcut 请求：
+            //  勾选（默认）→ 只用 -pw 静默登录（v1.6.5 行为，SAP 不弹登录框）；失败也不自动改走填框。
+            //  未勾选      → 只用「不带 -pw 弹框 + 守护自动填密码」，密码不进命令行。
+            if (hasPassword)
             {
-                if (ShouldTrySilentPw(hasPassword, settings.AllowPasswordOnCommandLine, guard.CanFill))
+                if (ShouldTrySilentPw(hasPassword, settings.AllowPasswordOnCommandLine))
                 {
                     var (silentOk, silentLevel, silentHow, silentMsg) = await TrySilentPwAsync(system, credential!,
                         clientText, lang, logonGroup, beforeHandles, sidUnique, guard, beforeDlgHandles, ct);
@@ -122,8 +119,8 @@ public sealed class LaunchService
                         Log.Info($"登录成功（{silentLevel}，命令行静默）：{system.Name} / 客户端 {clientText} / {silentMsg}");
                         return Ok(silentLevel, silentMsg);
                     }
-                    // 静默路径下 SAP 弹了标准登录框且已被守护填过，仍未建会话 → 凭据被拒，不再回退重复发请求
-                    if (guard.FillCount > 0)
+                    // 静默路径下 SAP 弹了标准登录框且已被守护填过，仍未建会话 → 凭据被拒，不重发请求
+                    if (guard is not null && guard.FillCount > 0)
                     {
                         Log.Warn($"静默路径自动填充后 SAP 仍未建立会话：{system.Name}（密码可能已失效）");
                         return new LaunchResult
@@ -135,19 +132,27 @@ public sealed class LaunchService
                     }
                     if (TryBringMultiLogonDialogToFront(out var multiSilent) && multiSilent is not null)
                         return new LaunchResult { Outcome = LaunchOutcome.NeedsManualLogin, Level = silentLevel, Message = multiSilent };
-                    Log.Info($"命令行静默登录未成功（{silentHow}），回退守护填框路径：{system.Name}");
-                    await Task.Delay(500, ct).ConfigureAwait(false);
+                    Log.Warn($"命令行静默登录未成功（{silentHow}），按设置不自动回退填框：{system.Name}");
+                    return new LaunchResult
+                    {
+                        Outcome = LaunchOutcome.NeedsManualLogin,
+                        Level = silentLevel,
+                        Message = string.Format(Localizer.Get("Launch.SilentPwFailed"), silentHow)
+                    };
                 }
 
-                var rGuard = await LaunchViaGuardShcutAsync(system, credential!, clientText, lang, logonGroup,
-                    beforeHandles, guard, sidUnique, beforeDlgHandles, ct);
-                if (rGuard.Outcome == LaunchOutcome.Success)
+                if (guard is not null)
                 {
-                    Log.Info($"登录成功（守护自动填框）：{system.Name} / 客户端 {clientText} / {rGuard.Message}");
+                    var rGuard = await LaunchViaGuardShcutAsync(system, credential!, clientText, lang, logonGroup,
+                        beforeHandles, guard, sidUnique, beforeDlgHandles, ct);
+                    if (rGuard.Outcome == LaunchOutcome.Success)
+                    {
+                        Log.Info($"登录成功（守护自动填框）：{system.Name} / 客户端 {clientText} / {rGuard.Message}");
+                        return rGuard;
+                    }
+                    Log.Warn($"守护填框路径未成功（Outcome={rGuard.Outcome}）：{rGuard.Message}");
                     return rGuard;
                 }
-                Log.Warn($"守护填框路径未成功（Outcome={rGuard.Outcome}）：{rGuard.Message}");
-                return rGuard;
             }
 
             // CmdPw：绕过临时文件，直接用命令行带密码
@@ -373,18 +378,18 @@ public sealed class LaunchService
         return args;
     }
 
-    /// <summary>是否优先走 -pw 静默登录：有密码、且设置允许命令行密码、且守护可用。</summary>
-    internal static bool ShouldTrySilentPw(bool hasPassword, bool allowPasswordOnCommandLine, bool canGuardFill)
-        => hasPassword && allowPasswordOnCommandLine && canGuardFill;
+    /// <summary>是否走 -pw 静默登录：有密码且设置允许命令行密码（勾选时唯一路径，不自动回退填框）。</summary>
+    internal static bool ShouldTrySilentPw(bool hasPassword, bool allowPasswordOnCommandLine)
+        => hasPassword && allowPasswordOnCommandLine;
 
     /// <summary>
     /// 单次 -pw 静默登录（v1.6.5 主路径）：成功则完全不弹登录框。
-    /// 只发一个 sapshcut 请求；若 SAP 仍弹标准登录框，交给 guard 秒填（同样看不到框）；
-    /// 若交接被丢弃（退出码 5 / 超时未检出），由调用方决定是否回退守护填框路径。
+    /// 只发一个 sapshcut 请求；若 SAP 破例弹标准登录框、且守护可用则秒填；
+    /// 若交接被丢弃（退出码 5 / 超时未检出），直接返回失败，不自动改走填框路径。
     /// </summary>
     private async Task<(bool ok, string level, string how, string message)> TrySilentPwAsync(
         SapSystem system, Credential credential, string clientText, string lang, string? logonGroup,
-        HashSet<IntPtr> beforeHandles, bool sidUnique, LogonDialogGuard guard,
+        HashSet<IntPtr> beforeHandles, bool sidUnique, LogonDialogGuard? guard,
         HashSet<IntPtr>? beforeDlgHandles, CancellationToken ct)
     {
         var args = BuildShortcutArgs(system, credential, clientText, lang, sidUnique);
