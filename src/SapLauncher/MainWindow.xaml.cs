@@ -40,6 +40,7 @@ public partial class MainWindow : Window
     private bool _syncing;
     private bool _forceClose;
     private bool _wasMinimized;
+    private readonly LoginEntryGuard _loginEntryGuard = new();
 
     // ---- 界面模式 A（完整）/ D（竖向精简 + 贴边缩进） ----
     private HwndSource? _hwndSource;
@@ -1390,13 +1391,15 @@ _ = ProbeAllAsync(true);
 
     private async Task LoginAsync(SapSystem system, Credential? chosen = null, bool fromBatch = false, string? languageOverride = null)
     {
-        // 所有登录统一进全局串行队列：不并发发起多个 sapshcut 互相抢 SAP Logon，
-        // 也不再拒绝连续点击——后续请求自动排队，逐个执行。
-        int pendingBefore = AppServices.LoginQueue.PendingCount;
-        if (AppServices.LoginQueue.IsRunning || pendingBefore > 0)
-            ShowToast(string.Format(Localizer.Get("Toast.LoginQueued"), system.DisplayName, pendingBefore), false, 4.0);
-
-        await AppServices.LoginQueue.EnqueueAsync(_ => LoginCoreAsync(system, chosen, fromBatch, languageOverride));
+        // 只吞掉同一次手势被多个入口重复投递的情况（同一系统 150ms 内）；不排队、不延迟、不冷却：
+        // 超过窗口的每次点击仍立即发起登录，用户有意连续多开不受影响。
+        var key = string.IsNullOrEmpty(system.Uuid) ? system.DisplayName : system.Uuid;
+        if (_loginEntryGuard.ShouldIgnore(key))
+        {
+            Log.Info($"忽略同手势重复登录入口：{system.Name}");
+            return;
+        }
+        await LoginCoreAsync(system, chosen, fromBatch, languageOverride);
     }
 
     private async Task LoginCoreAsync(SapSystem system, Credential? chosen = null, bool fromBatch = false, string? languageOverride = null)

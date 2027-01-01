@@ -51,15 +51,15 @@
    "pairs": [
     {
      "key": "软件版本 / Version",
-     "value": "GURURU202612241525"
+     "value": "GURURU202701011748"
     },
     {
      "key": "发行版本 / Release",
-     "value": "v1.7.0"
+     "value": "v1.8.0"
     },
     {
      "key": "文档日期 / Date",
-     "value": "2026-12-24"
+     "value": "2027-01-01"
     },
     {
      "key": "适用平台 / Platform",
@@ -1438,6 +1438,11 @@
    ],
    "rows": [
     [
+     "v1.8.0",
+     "2027-01-01",
+     "登录方式严格二选一；取消排队；150ms 同手势重复入口去重；登录稳定性与界面细节修订。"
+    ],
+    [
      "v1.7.0",
      "2026-12-24",
      "新增「上次登录客户端」一键登录；完整/竖向精简双模式与贴边缩进。"
@@ -1496,7 +1501,7 @@
   },
   {
    "type": "paragraph",
-   "text": "SAP 登录管理器 · 操作使用手册  |  SAP Logon Manager · User Manual — GURURU202612241525",
+   "text": "SAP 登录管理器 · 操作使用手册  |  SAP Logon Manager · User Manual — GURURU202701011748",
    "font_size": 9,
    "alignment": "center",
    "font_color": "#888888"

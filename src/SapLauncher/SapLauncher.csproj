@@ -12,9 +12,9 @@
     <RootNamespace>SapLauncher</RootNamespace>
     <ApplicationIcon>Assets\app.ico</ApplicationIcon>
     <ApplicationManifest>app.manifest</ApplicationManifest>
-    <Version>1.0.0</Version>
-    <FileVersion>1.0.0.0</FileVersion>
-    <AssemblyVersion>1.0.0.0</AssemblyVersion>
+    <Version>1.8.0</Version>
+    <FileVersion>1.8.0.0</FileVersion>
+    <AssemblyVersion>1.8.0.0</AssemblyVersion>
     <Product>SAP 登录管理器</Product>
     <AssemblyTitle>SAP 登录管理器</AssemblyTitle>
     <Description>SAP GUI 一键登录管理器（本地加密，免安装）</Description>

@@ -60,19 +60,10 @@ public partial class BatchWindow : Window
         }
     }
 
-    private async Task<LaunchResult> LoginOneAsync(SapSystem system, CancellationToken ct)
+    private Task<LaunchResult> LoginOneAsync(SapSystem system, CancellationToken ct)
     {
-        LaunchResult result = new()
-        {
-            Outcome = LaunchOutcome.Failed,
-            Level = "-",
-            Message = "登录已取消"
-        };
-        await AppServices.LoginQueue.EnqueueAsync(async token =>
-        {
-            result = await LoginOneCoreAsync(system, token);
-        }, ct);
-        return result;
+        // 不经全局队列；批量任务自身的间隔由 BatchLoginService 按「批量登录间隔」控制。
+        return LoginOneCoreAsync(system, ct);
     }
 
     private static async Task<LaunchResult> LoginOneCoreAsync(SapSystem system, CancellationToken ct)

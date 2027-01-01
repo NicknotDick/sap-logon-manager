@@ -16,7 +16,6 @@ public static class AppServices
     public static VaultService Vault { get; } = new();
     public static ScriptService Scripts { get; private set; } = null!;
     public static LaunchService Launch { get; private set; } = null!;
-    public static LoginQueue LoginQueue { get; } = new();
     public static SapGuiInfo Gui { get; private set; } = null!;
 
     public static AppSettings Settings => Manifest.Data.Settings;

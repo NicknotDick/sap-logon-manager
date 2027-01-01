@@ -392,7 +392,6 @@
     <sys:String x:Key="SapGui.Unknown">Unknown</sys:String>
     <sys:String x:Key="SapGui.NotDetected">Not detected</sys:String>
     <sys:String x:Key="Batch.ReportHeader">Batch logon results ({0})</sys:String>
-    <sys:String x:Key="Toast.LoginQueued">Queued logon: {0} ({1} ahead)</sys:String>
     <sys:String x:Key="Launch.MultiLogonNotice">SAP displayed a multiple-logon license confirmation dialog (this account is already logged on to this client). I brought it to the front; please confirm or cancel it in SAP, then try again.</sys:String>
     <sys:String x:Key="Settings.StartCompactHint">When checked, the next launch opens directly in compact mode. Switching the current window mode does not change this option.</sys:String>
 </ResourceDictionary>

@@ -123,7 +123,7 @@ p("中英双语版 · Chinese-English Bilingual Edition",
   font_size=11, alignment="center", font_color=GREY, space_after=18)
 kv([
     ("软件版本 / Version", BUILD_TAG),
-    ("发行版本 / Release", "v1.7.0"),
+    ("发行版本 / Release", "v1.8.0"),
     ("文档日期 / Date", DOC_DATE),
     ("适用平台 / Platform", "Windows 10 / 11（64 位）/ 64-bit"),
     ("SAP 客户端 / SAP GUI", "7.40 及以上（已在 8.0 实测）/ 7.40 or later (verified on 8.0)"),
@@ -665,7 +665,9 @@ zh("按时间倒序列出的版本更新摘要：")
 en("Release notes in reverse chronological order:")
 tbl(["版本 / Ver", "日期 / Date", "更新摘要 / Summary"],
     [
-     ["v1.7.0", DOC_DATE,
+     ["v1.8.0", DOC_DATE,
+      "登录方式严格二选一；取消排队；150ms 同手势重复入口去重；登录稳定性与界面细节修订。"],
+     ["v1.7.0", "2026-12-24",
       "新增「上次登录客户端」一键登录；完整/竖向精简双模式与贴边缩进。"],
      ["v1.6.5", "2026-11-25",
       "新增「查找更新」与每日启动检查；快速搜索右击选账号/语言。"],

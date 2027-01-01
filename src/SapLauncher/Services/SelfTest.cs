@@ -1555,55 +1555,18 @@ public static class SelfTest
             _ = new Views.GroupPickerDialog(new[] { "A", "B" }, "A");
         });
 
-        Check("登录队列：连续点击按序执行且不并发", () =>
+        Check("登录入口同手势去重（150ms 内重复忽略，超窗立即放行）", () =>
         {
-            Task.Run(() =>
-            {
-                var q = new LoginQueue();
-                var order = new List<int>();
-                int active = 0, maxActive = 0;
-                var gate = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
-                var first = q.EnqueueAsync(async _ =>
-                {
-                    Interlocked.Increment(ref active);
-                    maxActive = Math.Max(maxActive, active);
-                    order.Add(1);
-                    await gate.Task;
-                    Interlocked.Decrement(ref active);
-                });
-                var second = q.EnqueueAsync(async _ =>
-                {
-                    Interlocked.Increment(ref active);
-                    maxActive = Math.Max(maxActive, active);
-                    order.Add(2);
-                    await Task.Delay(20);
-                    Interlocked.Decrement(ref active);
-                });
-                var third = q.EnqueueAsync(_ => { order.Add(3); return Task.CompletedTask; });
-                if (q.PendingCount != 2 || !q.IsRunning) throw new InvalidOperationException("队列状态不正确");
-                gate.SetResult();
-                Task.WaitAll(first, second, third);
-                if (maxActive != 1) throw new InvalidOperationException("出现并发登录");
-                if (!order.SequenceEqual(new[] { 1, 2, 3 })) throw new InvalidOperationException("执行顺序不是 FIFO");
-                if (q.IsRunning || q.PendingCount != 0) throw new InvalidOperationException("队列未清空");
-            }).GetAwaiter().GetResult();
-        });
-
-        Check("登录队列：取消的排队项不会执行", () =>
-        {
-            Task.Run(() =>
-            {
-                var q = new LoginQueue();
-                var gate = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
-                using var cts = new CancellationTokenSource();
-                int ran = 0;
-                var first = q.EnqueueAsync(_ => gate.Task);
-                var second = q.EnqueueAsync(_ => { ran++; return Task.CompletedTask; }, cts.Token);
-                cts.Cancel();
-                gate.SetResult();
-                Task.WaitAll(first, second);
-                if (ran != 0) throw new InvalidOperationException("已取消的排队项仍被执行");
-            }).GetAwaiter().GetResult();
+            var state = new Dictionary<string, long>(StringComparer.OrdinalIgnoreCase);
+            var gate = new object();
+            bool Ignored(string key, long ms) => LoginEntryGuard.ShouldIgnore(key, ms, state, gate);
+            if (Ignored("sys-1", 1000)) throw new InvalidOperationException("首次入口不应被忽略");
+            if (!Ignored("sys-1", 1012)) throw new InvalidOperationException("12ms 后同系统重复入口应被忽略");
+            if (!Ignored("sys-1", 1149)) throw new InvalidOperationException("149ms 后同系统重复入口应被忽略");
+            if (Ignored("sys-1", 1150)) throw new InvalidOperationException("150ms 边界应立即放行");
+            if (Ignored("sys-2", 1160)) throw new InvalidOperationException("不同系统入口不应被忽略");
+            if (Ignored("sys-1", 1310)) throw new InvalidOperationException("放行后再点击应立即放行，无冷却");
+            sb.AppendLine("      同系统 150ms 内重复入口吞掉；150ms 边界与不同系统立即放行；不排队、不延迟");
         });
 
         sb.AppendLine();
