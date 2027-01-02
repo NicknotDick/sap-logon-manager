@@ -1,0 +1,139 @@
+name: Build and sign (SignPath)
+
+# 触发：手动运行，或推送 v* 标签。
+# 说明：SignPath 免费开源签名获批并配置好 Secrets/Variables 后，将仓库 Variable
+# SIGNPATH_ENABLED 设为 true，即可开启自动提交签名请求（需人工批准）。
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: "发行版本号（留空则用标签或 csproj 版本）"
+        required: false
+        default: ""
+  push:
+    tags:
+      - "v*"
+
+permissions:
+  contents: read
+  actions: read
+
+jobs:
+  build:
+    runs-on: windows-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup .NET 8
+        uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: 8.0.x
+
+      - name: Resolve version
+        id: ver
+        shell: pwsh
+        run: |
+          $v = '${{ inputs.version }}'
+          if (-not $v) {
+            $tag = '${{ github.ref_name }}'
+            if ($tag -match '^v\d') { $v = $tag -replace '^v', '' }
+          }
+          if (-not $v) { $v = '1.8.0' }
+          $parts = $v.Split('.')
+          $fv = if ($parts.Count -eq 3) { "$v.0" } else { $v }
+          "version=$v" >> $env:GITHUB_OUTPUT
+          "fileversion=$fv" >> $env:GITHUB_OUTPUT
+          Write-Host "Version=$v FileVersion=$fv"
+
+      - name: Publish zip-layout exe (native DLLs alongside)
+        shell: pwsh
+        run: |
+          $v = '${{ steps.ver.outputs.version }}'
+          $fv = '${{ steps.ver.outputs.fileversion }}'
+          dotnet publish src/SapLauncher/SapLauncher.csproj -c Release -r win-x64 `
+            --self-contained true -p:PublishSingleFile=true `
+            -p:IncludeNativeLibrariesForSelfExtract=false `
+            -p:EnableCompressionInSingleFile=true -p:DebugType=none `
+            -p:SatelliteResourceLanguages=zh-Hans `
+            -p:Version=$v -p:FileVersion=$fv -p:AssemblyVersion=$fv `
+            -o out/zip --nologo
+          if ($LASTEXITCODE -ne 0) { throw "dotnet publish (zip) failed" }
+
+      - name: Publish single-file exe (self-extracting native DLLs)
+        shell: pwsh
+        run: |
+          $v = '${{ steps.ver.outputs.version }}'
+          $fv = '${{ steps.ver.outputs.fileversion }}'
+          dotnet publish src/SapLauncher/SapLauncher.csproj -c Release -r win-x64 `
+            --self-contained true -p:PublishSingleFile=true `
+            -p:IncludeNativeLibrariesForSelfExtract=true `
+            -p:EnableCompressionInSingleFile=true -p:DebugType=none `
+            -p:SatelliteResourceLanguages=zh-Hans `
+            -p:Version=$v -p:FileVersion=$fv -p:AssemblyVersion=$fv `
+            -o out/single --nologo
+          if ($LASTEXITCODE -ne 0) { throw "dotnet publish (single) failed" }
+
+      # SignPath 要求 ProductName / ProductVersion 一致且可强制校验
+      - name: Verify PE metadata and collect unsigned artifact
+        id: collect
+        shell: pwsh
+        run: |
+          $v = '${{ steps.ver.outputs.version }}'
+          $zipExe = 'out/zip/SapLauncher.exe'
+          $singleExe = 'out/single/SapLauncher.exe'
+          foreach ($f in @($zipExe, $singleExe)) {
+            if (-not (Test-Path $f)) { throw "missing build output: $f" }
+            $vi = (Get-Item $f).VersionInfo
+            Write-Host "$f -> Product=$($vi.ProductName) Version=$($vi.ProductVersion) FileVersion=$($vi.FileVersion)"
+            if ($vi.ProductName -ne 'SAP 登录管理器') { throw "ProductName mismatch in $f" }
+            if ($vi.ProductVersion -ne $v) { throw "ProductVersion mismatch in $f" }
+          }
+          New-Item -ItemType Directory -Force out/unsigned | Out-Null
+          Copy-Item $zipExe 'out/unsigned/SAP登录管理器.exe' -Force
+          Get-ChildItem 'out/zip' -Filter '*.dll' | Copy-Item -Destination 'out/unsigned' -Force
+          Copy-Item $singleExe "out/unsigned/SAPLogonManager-v$v-SingleFile.exe" -Force
+          Get-ChildItem 'out/unsigned' | Select-Object Name, Length
+
+      # 未获批/未配置 SignPath 前仅上传未签名构建产物，供验证构建链路
+      - name: Upload unsigned artifact
+        id: upload-unsigned
+        uses: actions/upload-artifact@v4
+        with:
+          name: unsigned-windows-x64
+          path: out/unsigned
+          if-no-files-found: error
+
+      # 获批并完成 SignPath 配置后，将仓库 Variable SIGNPATH_ENABLED 设为 true
+      - name: Submit signing request to SignPath
+        if: vars.SIGNPATH_ENABLED == 'true'
+        uses: signpath/github-action-submit-signing-request@v2
+        with:
+          api-token: ${{ secrets.SIGNPATH_API_TOKEN }}
+          organization-id: ${{ vars.SIGNPATH_ORGANIZATION_ID }}
+          project-slug: ${{ vars.SIGNPATH_PROJECT_SLUG }}
+          signing-policy-slug: ${{ vars.SIGNPATH_SIGNING_POLICY_SLUG }}
+          artifact-configuration-slug: ${{ vars.SIGNPATH_ARTIFACT_CONFIGURATION_SLUG }}
+          github-artifact-id: ${{ steps.upload-unsigned.outputs.artifact-id }}
+          wait-for-completion: true
+          output-artifact-directory: out/signed
+
+      - name: Verify Authenticode signature
+        if: vars.SIGNPATH_ENABLED == 'true'
+        shell: pwsh
+        run: |
+          $files = Get-ChildItem 'out/signed' -Filter '*.exe' -Recurse
+          if (-not $files) { throw 'No signed exe found' }
+          foreach ($f in $files) {
+            $s = Get-AuthenticodeSignature $f.FullName
+            Write-Host "$($f.Name): Status=$($s.Status) Signer=$($s.SignerCertificate.Subject)"
+            if ($s.Status -ne 'Valid') { throw "Invalid signature: $($f.Name)" }
+          }
+
+      - name: Upload signed artifact
+        if: vars.SIGNPATH_ENABLED == 'true'
+        uses: actions/upload-artifact@v4
+        with:
+          name: signed-windows-x64
+          path: out/signed
+          if-no-files-found: error
