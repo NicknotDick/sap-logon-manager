@@ -1,37 +1,50 @@
 # -*- coding: utf-8 -*-
-"""创建 GitHub Release v1.8.0 并上传 4 个 ASCII 名附件（幂等）。
-同时修正 v1.7.0 Release 正文中已过时的「全局 FIFO 登录队列」描述。
+"""创建/更新 GitHub Release 并上传 4 个 ASCII 名附件（幂等，支持参数化版本）。
 
+用法：
+  python build/release-v180.py            # 默认发布 v1.8.0
+  python build/release-v180.py v1.8.1     # 发布指定版本（例如后续签名版）
+
+同时修正 v1.7.0 Release 正文中已过时的「全局 FIFO 登录队列」描述。
 Token 读取顺序：环境变量 GITHUB_TOKEN -> git credential fill -> 本地私有 token 文件。
 不在脚本中硬编码或打印任何令牌。
 """
 import os
 import pathlib
 import subprocess
+import sys
 
 import requests
 
 REPO = "NicknotDick/sap-logon-manager"
 API = "https://api.github.com"
-TAG = "v1.8.0"
 ROOT = pathlib.Path(r"E:\WorkBuddy\SAP 登陆器")
 FALLBACK_TOKEN_FILE = pathlib.Path.home() / ".workbuddy" / "secrets" / "github_pat.txt"
 
-# (附件名, 本地路径, Content-Type) —— 前两个命名与 UpdateChecker 精确匹配
-ASSETS = [
-    ("SAPLogonManager-v1.8.0.zip",
-     ROOT / "release" / "SAP登录管理器-v1.8.0.zip", "application/zip"),
-    ("SAPLogonManager-v1.8.0-SingleFile.exe",
-     ROOT / "release" / "SAP登录管理器-v1.8.0-单文件版.exe", "application/octet-stream"),
-    ("SAPLogonManager-User-Manual-v1.8.0.pdf",
-     ROOT / "SAP登录管理器-操作使用手册-User-Manual.pdf", "application/pdf"),
-    ("SAPLogonManager-Distribution-Notes-v1.8.0.txt",
-     ROOT / "release" / "SAP登录管理器-v1.8.0" / "分发说明-必读.txt", "text/plain"),
-]
+TAG = (sys.argv[1].strip() if len(sys.argv) > 1 else "v1.8.0")
+if not TAG.startswith("v"):
+    TAG = "v" + TAG
 
-BODY = """## SAP 登录管理器 v1.8.0
 
-本版聚焦登录链路：登录方式改为严格二选一、取消全局排队、新增同手势重复入口去重，同时完成一轮稳定性与界面细节修订。操作手册与分发说明同步更新至 v1.8.0。
+def build_assets(tag: str):
+    """附件名规则与 UpdateChecker.ZipAssetName / SingleAssetName 保持一致。"""
+    return [
+        (f"SAPLogonManager-{tag}.zip",
+         ROOT / "release" / f"SAP登录管理器-{tag}.zip", "application/zip"),
+        (f"SAPLogonManager-{tag}-SingleFile.exe",
+         ROOT / "release" / f"SAP登录管理器-{tag}-单文件版.exe", "application/octet-stream"),
+        (f"SAPLogonManager-User-Manual-{tag}.pdf",
+         ROOT / "SAP登录管理器-操作使用手册-User-Manual.pdf", "application/pdf"),
+        (f"SAPLogonManager-Distribution-Notes-{tag}.txt",
+         ROOT / "release" / f"SAP登录管理器-{tag}" / "分发说明-必读.txt", "text/plain"),
+    ]
+
+
+def build_body(tag: str) -> str:
+    """Release 正文。历史增量描述固定保留 v1.8.0 起点；标题、附件表与当前版本随 tag 变化。"""
+    return f"""## SAP 登录管理器 {tag}
+
+本版聚焦登录链路：登录方式改为严格二选一、取消全局排队、新增同手势重复入口去重，同时完成一轮稳定性与界面细节修订。操作手册与分发说明同步更新至 {tag}。
 
 ### 主要更新
 
@@ -58,10 +71,10 @@ BODY = """## SAP 登录管理器 v1.8.0
 
 | 附件 | 说明 |
 |---|---|
-| `SAPLogonManager-v1.8.0.zip` | **推荐**。解压后运行 `SAP登录管理器.exe`；WPF 原生 DLL 必须与 exe 同目录 |
-| `SAPLogonManager-v1.8.0-SingleFile.exe` | 单文件版，原生库首次运行时自解压到临时目录；受安全策略限制时改用 zip |
-| `SAPLogonManager-User-Manual-v1.8.0.pdf` | 操作使用手册（v1.8.0，中英双语，纯演示数据截图） |
-| `SAPLogonManager-Distribution-Notes-v1.8.0.txt` | 分发说明（必读）：升级步骤与整包分发要求 |
+| `SAPLogonManager-{tag}.zip` | **推荐**。解压后运行 `SAP登录管理器.exe`；WPF 原生 DLL 必须与 exe 同目录 |
+| `SAPLogonManager-{tag}-SingleFile.exe` | 单文件版，原生库首次运行时自解压到临时目录；受安全策略限制时改用 zip |
+| `SAPLogonManager-User-Manual-{tag}.pdf` | 操作使用手册（中英双语，纯演示数据截图） |
+| `SAPLogonManager-Distribution-Notes-{tag}.txt` | 分发说明（必读）：升级步骤与整包分发要求 |
 
 > 附件名使用 ASCII 是 GitHub Release 对非 ASCII 文件名过滤所致；zip 内文件仍为中文名。
 
@@ -80,8 +93,9 @@ BODY = """## SAP 登录管理器 v1.8.0
 - 日志只记录事件、错误码与异常堆栈，**从不记录密码**
 """
 
+
 V170_OLD_LINE = "- 新增全局 FIFO 登录队列，手工双击、回车、右键与批量登录统一串行，连续点击多个相同或不同系统不再被拒绝，相邻请求间隔 1.0 秒"
-V170_NEW_LINE = "- （v1.8.0 已取消全局 FIFO 登录队列，改为即点即登 + 150ms 同手势重复入口去重；请升级至 v1.8.0 获取新行为）"
+V170_NEW_LINE = "- （v1.8.0 已取消全局 FIFO 登录队列，改为即点即登 + 150ms 同手势重复入口去重；请升级至 v1.8.0 及以上版本获取新行为）"
 
 
 def get_token() -> str:
@@ -122,6 +136,11 @@ def fix_old_release_body(s: requests.Session, base: str):
 
 
 def main():
+    assets = build_assets(TAG)
+    missing = [str(p) for _, p, _ in assets if not p.exists()]
+    if missing:
+        raise SystemExit("缺少发布产物，请先运行打包脚本：\n  " + "\n  ".join(missing))
+
     token = get_token()
     h = {
         "Authorization": "Bearer " + token,
@@ -138,8 +157,8 @@ def main():
         rel = r.json()
         print("Release 已存在，复用并更新说明:", rel["id"])
         u = s.patch(f"{base}/{rel['id']}", json={
-            "name": "SAP 登录管理器 v1.8.0",
-            "body": BODY,
+            "name": f"SAP 登录管理器 {TAG}",
+            "body": build_body(TAG),
             "target_commitish": "main",
         }, timeout=60)
         if u.status_code != 200:
@@ -148,8 +167,8 @@ def main():
         r = s.post(base, json={
             "tag_name": TAG,
             "target_commitish": "main",
-            "name": "SAP 登录管理器 v1.8.0",
-            "body": BODY,
+            "name": f"SAP 登录管理器 {TAG}",
+            "body": build_body(TAG),
             "draft": False,
             "prerelease": False,
         }, timeout=120)
@@ -167,13 +186,13 @@ def main():
 
     rid = rel["id"]
     existing = s.get(f"{base}/{rid}/assets", timeout=60).json()
-    for name, _, _ in ASSETS:
+    for name, _, _ in assets:
         for a in existing:
             if a["name"] == name:
                 rr = s.delete(f"{base}/{rid}/assets/{a['id']}", timeout=60)
                 print("删除同名旧附件", name, "HTTP", rr.status_code)
 
-    for name, path, ctype in ASSETS:
+    for name, path, ctype in assets:
         with path.open("rb") as f:
             up = dict(h)
             up["Content-Type"] = ctype
