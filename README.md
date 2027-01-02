@@ -428,4 +428,24 @@ powershell -ExecutionPolicy Bypass -File build\publish.ps1
 
 ---
 
+## Code signing policy
+
+Free code signing provided by [SignPath.io](https://about.signpath.io),
+certificate by [SignPath Foundation](https://signpath.org).
+
+- **Authors / Committers**: NicknotDick
+- **Reviewers**: NicknotDick (single-maintainer project; all external pull requests are reviewed before merging)
+- **Approvers**: NicknotDick
+
+**Privacy policy**: This program does not transfer any information to other networked systems
+unless specifically requested by the user. The only network access is the update check
+(manually triggered or once daily on startup), which performs a read-only request to the
+public GitHub Releases API to compare version tags; no local data, credentials, or system
+names are ever uploaded. See also [十二、隐私与免责](#十二隐私与免责).
+
+All signed binaries are built from this repository's source code by GitHub Actions on
+GitHub-hosted Windows runners. Each release signature requires manual approval.
+
+---
+
 **作者 / 版权**：Gururu Nick · 使用 WorkBuddy 完成
