@@ -57,6 +57,7 @@ jobs:
             -p:EnableCompressionInSingleFile=true -p:DebugType=none `
             -p:SatelliteResourceLanguages=zh-Hans `
             -p:Version=$v -p:FileVersion=$fv -p:AssemblyVersion=$fv `
+            -p:IncludeSourceRevisionInInformationalVersion=false `
             -o out/zip --nologo
           if ($LASTEXITCODE -ne 0) { throw "dotnet publish (zip) failed" }
 
@@ -71,26 +72,30 @@ jobs:
             -p:EnableCompressionInSingleFile=true -p:DebugType=none `
             -p:SatelliteResourceLanguages=zh-Hans `
             -p:Version=$v -p:FileVersion=$fv -p:AssemblyVersion=$fv `
+            -p:IncludeSourceRevisionInInformationalVersion=false `
             -o out/single --nologo
           if ($LASTEXITCODE -ne 0) { throw "dotnet publish (single) failed" }
 
-      # SignPath 要求 ProductName / ProductVersion 一致且可强制校验
+      # SignPath requires consistent ProductName / ProductVersion metadata.
+      # Read Product from csproj (UTF-8) instead of a literal to avoid pwsh ANSI encoding issues.
       - name: Verify PE metadata and collect unsigned artifact
         id: collect
         shell: pwsh
         run: |
           $v = '${{ steps.ver.outputs.version }}'
+          $csproj = [xml](Get-Content -Raw -Encoding UTF8 'src/SapLauncher/SapLauncher.csproj')
+          $expectedProduct = $csproj.Project.PropertyGroup.Product
           $zipExe = 'out/zip/SapLauncher.exe'
           $singleExe = 'out/single/SapLauncher.exe'
           foreach ($f in @($zipExe, $singleExe)) {
             if (-not (Test-Path $f)) { throw "missing build output: $f" }
             $vi = (Get-Item $f).VersionInfo
             Write-Host "$f -> Product=$($vi.ProductName) Version=$($vi.ProductVersion) FileVersion=$($vi.FileVersion)"
-            if ($vi.ProductName -ne 'SAP 登录管理器') { throw "ProductName mismatch in $f" }
+            if ($vi.ProductName -ne $expectedProduct) { throw "ProductName mismatch in $f" }
             if ($vi.ProductVersion -ne $v) { throw "ProductVersion mismatch in $f" }
           }
           New-Item -ItemType Directory -Force out/unsigned | Out-Null
-          Copy-Item $zipExe 'out/unsigned/SAP登录管理器.exe' -Force
+          Copy-Item $zipExe 'out/unsigned/SAPLogonManager.exe' -Force
           Get-ChildItem 'out/zip' -Filter '*.dll' | Copy-Item -Destination 'out/unsigned' -Force
           Copy-Item $singleExe "out/unsigned/SAPLogonManager-v$v-SingleFile.exe" -Force
           Get-ChildItem 'out/unsigned' | Select-Object Name, Length
